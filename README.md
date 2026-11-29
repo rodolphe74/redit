@@ -1,2 +1,2 @@
 # redit
-Editeur compatible LSP orienté C C++
+Editeur compatible LSP orienté C et C++
