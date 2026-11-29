@@ -1,0 +1,5 @@
+package rodoco.redit.syntax;
+
+public enum TokenType {
+	PLAIN, KEYWORD, TYPE, STRING, NUMBER, COMMENT, PREPROCESSOR, TAG, ATTRIBUTE, PUNCTUATION, OPERATOR
+}

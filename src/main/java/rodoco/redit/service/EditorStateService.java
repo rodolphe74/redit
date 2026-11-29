@@ -1,0 +1,138 @@
+package rodoco.redit.service;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Properties;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class EditorStateService {
+
+	private static final Logger LOGGER = LoggerFactory.getLogger(EditorStateService.class);
+
+	private static final String KEY_WIDTH = "window.width";
+	private static final String KEY_HEIGHT = "window.height";
+	private static final String KEY_X = "window.x";
+	private static final String KEY_Y = "window.y";
+	private static final String KEY_TAB_SIZE = "editor.tabSize";
+	private static final String KEY_SHOW_SPECIAL_CHARS = "editor.showSpecialChars";
+	private static final String KEY_LSP_ENABLED = "editor.lspEnabled";
+	private static final String KEY_EXPAND_TABS = "editor.expandTabs";
+
+	private static final int DEFAULT_WIDTH = 750;
+	private static final int DEFAULT_HEIGHT = 520;
+	private static final int DEFAULT_TAB_SIZE = 4;
+	private static final boolean DEFAULT_SHOW_SPECIAL_CHARS = false;
+	private static final boolean DEFAULT_LSP_ENABLED = true;
+	private static final boolean DEFAULT_EXPAND_TABS = true;
+
+	private final Path stateFilePath;
+	private final Properties props = new Properties();
+
+	public EditorStateService() {
+		this(Paths.get(System.getProperty("user.home"), ".redit", "state.properties"));
+	}
+
+	public EditorStateService(Path stateFilePath) {
+		this.stateFilePath = stateFilePath;
+		load();
+	}
+
+	public void load() {
+		props.clear();
+		if (!Files.exists(stateFilePath)) {
+			return;
+		}
+		try (InputStream in = Files.newInputStream(stateFilePath)) {
+			props.load(in);
+		} catch (IOException ex) {
+			LOGGER.warn("Impossible de charger l'état depuis {}", stateFilePath, ex);
+		}
+	}
+
+	public void save(EditorState state) {
+		try {
+			Path parent = stateFilePath.getParent();
+			if (parent != null) {
+				Files.createDirectories(parent);
+			}
+			props.setProperty(KEY_WIDTH, Integer.toString(state.width()));
+			props.setProperty(KEY_HEIGHT, Integer.toString(state.height()));
+			if (state.x() != null && state.y() != null) {
+				props.setProperty(KEY_X, Integer.toString(state.x()));
+				props.setProperty(KEY_Y, Integer.toString(state.y()));
+			}
+			props.setProperty(KEY_TAB_SIZE, Integer.toString(state.tabSize()));
+			props.setProperty(KEY_SHOW_SPECIAL_CHARS, Boolean.toString(state.showSpecialChars()));
+			props.setProperty(KEY_LSP_ENABLED, Boolean.toString(state.lspEnabled()));
+			props.setProperty(KEY_EXPAND_TABS, Boolean.toString(state.expandTabs()));
+
+			try (OutputStream out = Files.newOutputStream(stateFilePath)) {
+				props.store(out, "Redit last session state");
+			}
+		} catch (IOException ex) {
+			LOGGER.warn("Impossible de sauvegarder l'état dans {}", stateFilePath, ex);
+		}
+	}
+
+	public EditorState getState() {
+		int width = parseIntOrDefault(props.getProperty(KEY_WIDTH), DEFAULT_WIDTH);
+		int height = parseIntOrDefault(props.getProperty(KEY_HEIGHT), DEFAULT_HEIGHT);
+		if (width < 200) {
+			width = DEFAULT_WIDTH;
+		}
+		if (height < 150) {
+			height = DEFAULT_HEIGHT;
+		}
+
+		Integer x = parseNullableInt(props.getProperty(KEY_X));
+		Integer y = parseNullableInt(props.getProperty(KEY_Y));
+
+		int tabSize = parseIntOrDefault(props.getProperty(KEY_TAB_SIZE), DEFAULT_TAB_SIZE);
+		if (tabSize < 1 || tabSize > 16) {
+			tabSize = DEFAULT_TAB_SIZE;
+		}
+
+		boolean showSpecialChars = Boolean
+			.parseBoolean(props.getProperty(KEY_SHOW_SPECIAL_CHARS, Boolean.toString(DEFAULT_SHOW_SPECIAL_CHARS)));
+
+		boolean lspEnabled = Boolean
+			.parseBoolean(props.getProperty(KEY_LSP_ENABLED, Boolean.toString(DEFAULT_LSP_ENABLED)));
+
+		boolean expandTabs = Boolean
+			.parseBoolean(props.getProperty(KEY_EXPAND_TABS, Boolean.toString(DEFAULT_EXPAND_TABS)));
+
+		return new EditorState(width, height, x, y, tabSize, showSpecialChars, lspEnabled, expandTabs);
+	}
+
+	private int parseIntOrDefault(String raw, int defaultValue) {
+		if (raw == null || raw.isBlank()) {
+			return defaultValue;
+		}
+		try {
+			return Integer.parseInt(raw.trim());
+		} catch (NumberFormatException ex) {
+			return defaultValue;
+		}
+	}
+
+	private Integer parseNullableInt(String raw) {
+		if (raw == null || raw.isBlank()) {
+			return null;
+		}
+		try {
+			return Integer.parseInt(raw.trim());
+		} catch (NumberFormatException ex) {
+			return null;
+		}
+	}
+
+	public record EditorState(int width, int height, Integer x, Integer y, int tabSize, boolean showSpecialChars,
+			boolean lspEnabled, boolean expandTabs) {
+	}
+}
