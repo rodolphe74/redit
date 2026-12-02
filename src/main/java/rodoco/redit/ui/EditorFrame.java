@@ -55,6 +55,8 @@ public class EditorFrame extends JFrame {
 	private final JMenu povrayMenu = new JMenu("POV-Ray");
 	private Consumer<String> onPovraySnippetRequested;
 	private Runnable onPovrayRenderRequested;
+	private Runnable onFormatRequested;
+	private JMenuItem formatMenuItem;
 
 	private boolean adjustingTabs = false;
 
@@ -228,15 +230,23 @@ public class EditorFrame extends JFrame {
 		JMenu editMenu = new JMenu("Édition");
 		editMenu.add(undoMenuItem);
 		editMenu.add(redoMenuItem);
+		editMenu.addSeparator();
+		formatMenuItem = new JMenuItem("Formater le document");
+		formatMenuItem.setAccelerator(KeyStroke.getKeyStroke("control alt L"));
+		formatMenuItem.addActionListener(e -> {
+			if (onFormatRequested != null) {
+				onFormatRequested.run();
+			}
+		});
+		editMenu.add(formatMenuItem);
 
 		menuBar.add(fileMenu);
 		menuBar.add(editMenu);
 		menuBar.add(viewMenu);
-		
+
 		initPovrayMenu(menuBar);
 
 		setJMenuBar(menuBar);
-		
 
 		JToolBar toolBar = new JToolBar();
 		toolBar.setFloatable(false);
@@ -542,6 +552,16 @@ public class EditorFrame extends JFrame {
 
 	public void setPovrayMenuEnabled(boolean enabled) {
 		povrayMenu.setEnabled(enabled);
+	}
+
+	public void setOnFormatRequested(Runnable listener) {
+		this.onFormatRequested = listener;
+	}
+
+	public void setFormatEnabled(boolean enabled) {
+		if (formatMenuItem != null) {
+			formatMenuItem.setEnabled(enabled);
+		}
 	}
 
 }

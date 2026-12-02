@@ -33,7 +33,7 @@ public class CodeLexerIndentationService {
 		INDENT_ONLY_LINE, AFTER_PREFIXES
 	}
 
-	private record BlockPrefixRule(Set<String> openPrefixes, boolean caseInsensitive) {
+	record BlockPrefixRule(Set<String> openPrefixes, boolean caseInsensitive) {
 
 		static final BlockPrefixRule NONE = new BlockPrefixRule(Set.of(), false);
 
@@ -91,7 +91,7 @@ public class CodeLexerIndentationService {
 		}
 	}
 
-	private record IndentationPolicy(boolean indentOnEnter, Set<String> blockOpeners, String matchingCloser,
+	public record IndentationPolicy(boolean indentOnEnter, Set<String> blockOpeners, String matchingCloser,
 			boolean indentOnColon, boolean indentOnOpeningXmlTag, BlockPrefixRule enterIndentRule,
 			Map<Character, DedentRule> dedentRules) {
 
@@ -452,7 +452,7 @@ public class CodeLexerIndentationService {
 		return handleClosingToken(editor, "cpp", '}', onDocumentChanged);
 	}
 
-	private IndentationPolicy policyFor(LanguageDefinition langDef) {
+	public IndentationPolicy policyFor(LanguageDefinition langDef) {
 		if (langDef == null) {
 			return IndentationPolicy.NONE;
 		}

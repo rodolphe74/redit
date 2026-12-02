@@ -39,6 +39,7 @@ import org.slf4j.LoggerFactory;
 
 import rodoco.redit.lsp.LspController;
 import rodoco.redit.model.EditorTab;
+import rodoco.redit.service.CodeFormattingService;
 import rodoco.redit.service.CodeLexerIndentationService;
 import rodoco.redit.service.DocumentFileService;
 import rodoco.redit.service.EditorStateService;
@@ -55,6 +56,7 @@ public class EditorController {
 	private final EditorFrame frame;
 	private final DocumentFileService fileService;
 	private final CodeLexerIndentationService indentationService;
+	private final CodeFormattingService formattingService;
 	private final EditorStateService stateService;
 	private final JFlexSyntaxHighlightingService syntaxService;
 	private final StatusBarUpdater statusBarUpdater;
@@ -74,6 +76,7 @@ public class EditorController {
 		this.frame = frame;
 		this.fileService = fileService;
 		this.indentationService = indentationService;
+		this.formattingService = new CodeFormattingService(indentationService);
 		this.stateService = stateService;
 		this.syntaxService = new JFlexSyntaxHighlightingService();
 		this.currentTabSize = initialState.tabSize();
@@ -124,6 +127,7 @@ public class EditorController {
 		frame.setOnRedoRequested(undoRedoController::redoActiveTab);
 		frame.setOnPovrayRenderRequested(this::launchPovrayRender);
 		frame.setOnPovraySnippetRequested(this::insertPovraySnippet);
+		frame.setOnFormatRequested(this::formatActiveTab);
 
 		frame.addWindowFocusListener(new WindowFocusListener() {
 			@Override
@@ -320,6 +324,7 @@ public class EditorController {
 		highlightTab(active);
 		updateLspToggleAvailability(active);
 		frame.setPovrayMenuEnabled(newLanguage == LanguageDefinition.POVRAY);
+		frame.setFormatEnabled(newLanguage != LanguageDefinition.PLAINTEXT);
 		statusBarUpdater.update(active);
 
 		if (usesExternalLsp(active)) {
@@ -348,6 +353,42 @@ public class EditorController {
 			return lsp.command();
 		}
 		return null;
+	}
+
+	public void formatActiveTab() {
+		EditorTab active = getActiveTab();
+		if (active == null) {
+			return;
+		}
+		SpecialCharsTextPane textPane = active.getTextPane();
+		Document doc = textPane.getDocument();
+		if (doc == null) {
+			return;
+		}
+
+		String currentText = textPane.getText();
+		String formatted = formattingService.format(currentText, active.getLanguage());
+		if (formatted == null || formatted.equals(currentText)) {
+			return;
+		}
+
+		int caretBefore = textPane.getCaretPosition();
+		try {
+			doc.remove(0, doc.getLength());
+			doc.insertString(0, formatted, null);
+
+			int caretAfter = Math.min(caretBefore, doc.getLength());
+			textPane.setCaretPosition(caretAfter);
+			undoRedoController.recordReplacement(active, 0, currentText, formatted, caretBefore, caretAfter);
+			setTabDirty(active, true);
+			scheduleSyntaxHighlight(active);
+			syncTabDocument(active);
+			statusBarUpdater.update(active);
+			textPane.requestFocusInWindow();
+		} catch (BadLocationException ex) {
+			LOGGER.error("Erreur lors du formatage du document", ex);
+			showError("Impossible de formater le document : " + ex.getMessage(), "Formatage");
+		}
 	}
 
 	private void insertPovraySnippet(String template) {
@@ -603,6 +644,7 @@ public class EditorController {
 	private void setExpandTabs(boolean expand) {
 		this.expandTabs = expand;
 		indentationService.setExpandTabs(expand);
+		formattingService.setExpandTabs(expand);
 	}
 
 	private void toggleLspForAllTabs(boolean enabled) {
@@ -786,10 +828,26 @@ public class EditorController {
 			.getStyledDocument(), tab.getLanguage());
 	}
 
+//	private void refreshTabUi(EditorTab tab) {
+//		if (tab == null) {
+//			updateLspToggleAvailability(null);
+//			frame.setPovrayMenuEnabled(false);
+//			undoRedoController.updateState(null);
+//			statusBarUpdater.update(null);
+//			return;
+//		}
+//		updateWindowTitle(tab);
+//		updateLspToggleAvailability(tab);
+//		frame.setPovrayMenuEnabled(tab.getLanguage() == LanguageDefinition.POVRAY);
+//		undoRedoController.updateState(tab);
+//		statusBarUpdater.update(tab);
+//	}
+
 	private void refreshTabUi(EditorTab tab) {
 		if (tab == null) {
 			updateLspToggleAvailability(null);
 			frame.setPovrayMenuEnabled(false);
+			frame.setFormatEnabled(false);
 			undoRedoController.updateState(null);
 			statusBarUpdater.update(null);
 			return;
@@ -797,10 +855,11 @@ public class EditorController {
 		updateWindowTitle(tab);
 		updateLspToggleAvailability(tab);
 		frame.setPovrayMenuEnabled(tab.getLanguage() == LanguageDefinition.POVRAY);
+		frame.setFormatEnabled(tab.getLanguage() != LanguageDefinition.PLAINTEXT);
 		undoRedoController.updateState(tab);
 		statusBarUpdater.update(tab);
 	}
-
+	
 	private void refreshTabTitle(EditorTab tab) {
 		int idx = tabs.indexOf(tab);
 		if (idx >= 0) {
