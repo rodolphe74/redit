@@ -228,6 +228,10 @@ public class PovrayCompletionProvider {
 			return cachedSnippets;
 		}
 	}
+	
+	public static List<SnippetEntry> getDefaultSnippets() {
+		return getOrLoadDefaultSnippets();
+	}
 
 	private static List<SnippetEntry> loadDefaultSnippets() {
 		String configured = System.getProperty(DEFAULT_ZIP_PROPERTY);

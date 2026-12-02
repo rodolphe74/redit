@@ -32,6 +32,8 @@ import javax.swing.JToolBar;
 import javax.swing.KeyStroke;
 import javax.swing.UIManager;
 
+import rodoco.redit.completion.PovrayCompletionProvider;
+import rodoco.redit.completion.PovrayInsertMenu;
 import rodoco.redit.syntax.LanguageDefinition;
 
 public class EditorFrame extends JFrame {
@@ -50,6 +52,9 @@ public class EditorFrame extends JFrame {
 	private JMenuItem redoMenuItem;
 	private JButton undoButton;
 	private JButton redoButton;
+	private final JMenu povrayMenu = new JMenu("POV-Ray");
+	private Consumer<String> onPovraySnippetRequested;
+	private Runnable onPovrayRenderRequested;
 
 	private boolean adjustingTabs = false;
 
@@ -227,7 +232,11 @@ public class EditorFrame extends JFrame {
 		menuBar.add(fileMenu);
 		menuBar.add(editMenu);
 		menuBar.add(viewMenu);
+		
+		initPovrayMenu(menuBar);
+
 		setJMenuBar(menuBar);
+		
 
 		JToolBar toolBar = new JToolBar();
 		toolBar.setFloatable(false);
@@ -251,6 +260,27 @@ public class EditorFrame extends JFrame {
 		toolBar.add(lspToggle);
 
 		add(toolBar, BorderLayout.NORTH);
+	}
+
+	private void initPovrayMenu(JMenuBar menuBar) {
+		povrayMenu.setEnabled(false);
+
+		JMenuItem renderItem = new JMenuItem("Lancer le rendu");
+		renderItem.addActionListener(e -> {
+			if (onPovrayRenderRequested != null) {
+				onPovrayRenderRequested.run();
+			}
+		});
+		povrayMenu.add(renderItem);
+
+		JMenu snippetsMenu = PovrayInsertMenu.buildSnippetsMenu(PovrayCompletionProvider.getDefaultSnippets(), code -> {
+			if (onPovraySnippetRequested != null) {
+				onPovraySnippetRequested.accept(code);
+			}
+		});
+		povrayMenu.add(snippetsMenu);
+
+		menuBar.add(povrayMenu);
 	}
 
 	private void bindGlobalShortcuts() {
@@ -501,4 +531,17 @@ public class EditorFrame extends JFrame {
 			redoButton.setEnabled(canRedo);
 		}
 	}
+
+	public void setOnPovrayRenderRequested(Runnable listener) {
+		this.onPovrayRenderRequested = listener;
+	}
+
+	public void setOnPovraySnippetRequested(Consumer<String> listener) {
+		this.onPovraySnippetRequested = listener;
+	}
+
+	public void setPovrayMenuEnabled(boolean enabled) {
+		povrayMenu.setEnabled(enabled);
+	}
+
 }

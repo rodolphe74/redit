@@ -9,7 +9,9 @@ import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.event.WindowFocusListener;
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.InputStreamReader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -120,6 +122,8 @@ public class EditorController {
 		frame.setOnLanguageSelected(this::handleLanguageSelected);
 		frame.setOnUndoRequested(undoRedoController::undoActiveTab);
 		frame.setOnRedoRequested(undoRedoController::redoActiveTab);
+		frame.setOnPovrayRenderRequested(this::launchPovrayRender);
+		frame.setOnPovraySnippetRequested(this::insertPovraySnippet);
 
 		frame.addWindowFocusListener(new WindowFocusListener() {
 			@Override
@@ -306,7 +310,6 @@ public class EditorController {
 		statusBarUpdater.update(active);
 	}
 
-	
 	private void handleLanguageSelected(LanguageDefinition newLanguage) {
 		EditorTab active = getActiveTab();
 		if (active == null || newLanguage == null || newLanguage == active.getLanguage()) {
@@ -316,6 +319,7 @@ public class EditorController {
 		active.setLanguage(newLanguage);
 		highlightTab(active);
 		updateLspToggleAvailability(active);
+		frame.setPovrayMenuEnabled(newLanguage == LanguageDefinition.POVRAY);
 		statusBarUpdater.update(active);
 
 		if (usesExternalLsp(active)) {
@@ -344,6 +348,105 @@ public class EditorController {
 			return lsp.command();
 		}
 		return null;
+	}
+
+	private void insertPovraySnippet(String template) {
+		EditorTab active = getActiveTab();
+		if (active == null || active.getLanguage() != LanguageDefinition.POVRAY || template == null) {
+			return;
+		}
+
+		SpecialCharsTextPane textPane = active.getTextPane();
+		Document doc = textPane.getDocument();
+		int start = Math.min(textPane.getSelectionStart(), textPane.getSelectionEnd());
+		int end = Math.max(textPane.getSelectionStart(), textPane.getSelectionEnd());
+		int caretBefore = textPane.getCaretPosition();
+
+		try {
+			String deleted = (end > start) ? doc.getText(start, end - start) : "";
+			if (end > start) {
+				doc.remove(start, end - start);
+			}
+			doc.insertString(start, template, null);
+
+			int caretAfter = start + template.length();
+			textPane.setCaretPosition(caretAfter);
+			undoRedoController.recordReplacement(active, start, deleted, template, caretBefore, caretAfter);
+			setTabDirty(active, true);
+			scheduleSyntaxHighlight(active);
+			syncTabDocument(active);
+			statusBarUpdater.update(active);
+			textPane.requestFocusInWindow();
+		} catch (BadLocationException ex) {
+			LOGGER.error("Erreur insertion snippet POV-Ray", ex);
+			showError("Impossible d'insérer le snippet : " + ex.getMessage(), "Erreur");
+		}
+	}
+
+	private void launchPovrayRender() {
+		EditorTab active = getActiveTab();
+		if (active == null || active.getLanguage() != LanguageDefinition.POVRAY) {
+			return;
+		}
+
+		if (active.getFile() != null && active.isDirty()) {
+			if (!saveTab(active)) {
+				return;
+			}
+		}
+
+		File targetFile = active.getFile();
+		try {
+			if (targetFile == null) {
+				targetFile = active.getVirtualFile();
+				if (targetFile == null) {
+					targetFile = fileService.createVirtualFile();
+				}
+				Files.writeString(targetFile.toPath(), active.getTextPane()
+					.getText(), active.getCharset());
+			}
+		} catch (Exception ex) {
+			LOGGER.error("Erreur préparation fichier POV-Ray pour le rendu", ex);
+			showError("Impossible de préparer le fichier pour le rendu : " + ex.getMessage(), "Rendu POV-Ray");
+			return;
+		}
+
+		File sceneFile = targetFile;
+		File workDir = (sceneFile.getParentFile() != null && sceneFile.getParentFile()
+			.isDirectory()) ? sceneFile.getParentFile() : fileService.resolveWorkDir(active.getFile());
+
+		List<String> command = List.of("povray", sceneFile.getAbsolutePath());
+
+		new Thread(() -> {
+			try {
+				ProcessBuilder pb = new ProcessBuilder(command);
+				pb.directory(workDir);
+				pb.redirectErrorStream(true);
+				Process process = pb.start();
+
+				try (BufferedReader reader = new BufferedReader(
+						new InputStreamReader(process.getInputStream(), active.getCharset()))) {
+					String line;
+					while ((line = reader.readLine()) != null) {
+						LOGGER.info("[POVRAY] {}", line);
+					}
+				}
+
+				int exitCode = process.waitFor();
+				SwingUtilities.invokeLater(() -> {
+					if (exitCode == 0) {
+						JOptionPane.showMessageDialog(frame, "Rendu terminé pour " + sceneFile.getName(),
+								"Rendu POV-Ray", JOptionPane.INFORMATION_MESSAGE);
+					} else {
+						showError("POV-Ray s'est terminé avec le code " + exitCode, "Rendu POV-Ray");
+					}
+				});
+			} catch (Exception ex) {
+				LOGGER.error("Erreur lors du lancement du rendu POV-Ray", ex);
+				SwingUtilities.invokeLater(
+						() -> showError("Échec du lancement de POV-Ray : " + ex.getMessage(), "Rendu POV-Ray"));
+			}
+		}, "povray-render").start();
 	}
 
 	private void closeTab(int index) {
@@ -686,12 +789,14 @@ public class EditorController {
 	private void refreshTabUi(EditorTab tab) {
 		if (tab == null) {
 			updateLspToggleAvailability(null);
+			frame.setPovrayMenuEnabled(false);
 			undoRedoController.updateState(null);
 			statusBarUpdater.update(null);
 			return;
 		}
 		updateWindowTitle(tab);
 		updateLspToggleAvailability(tab);
+		frame.setPovrayMenuEnabled(tab.getLanguage() == LanguageDefinition.POVRAY);
 		undoRedoController.updateState(tab);
 		statusBarUpdater.update(tab);
 	}
