@@ -45,7 +45,7 @@ public class JFlexSyntaxHighlightingService {
 			return false;
 		}
 		return switch (languageId.toLowerCase(Locale.ROOT)) {
-		case "c", "cpp", "xml", "json", "cmake" -> true;
+		case "c", "cpp", "xml", "json", "cmake", "povray" -> true;
 		default -> false;
 		};
 	}

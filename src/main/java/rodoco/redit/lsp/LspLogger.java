@@ -1,4 +1,4 @@
-package rodoco.lsp;
+package rodoco.redit.lsp;
 
 import java.io.Writer;
 

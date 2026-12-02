@@ -22,6 +22,7 @@ public class SpecialCharsTextPane extends JTextPane {
 
 	private int tabSize = TAB_SIZE;
 	private boolean showSpecialChars = false;
+	private boolean updatingTabSize = false;
 
 	@Override
 	public void setFont(Font font) {
@@ -39,10 +40,14 @@ public class SpecialCharsTextPane extends JTextPane {
 		}
 	}
 
+	public boolean isUpdatingTabSize() {
+		return updatingTabSize;
+	}
+
 	public void updateTabSize(int charactersPerTab) {
 		Font font = getFont();
 		StyledDocument doc = getStyledDocument();
-		if (font == null || doc == null) {
+		if (font == null || doc == null || updatingTabSize) {
 			return;
 		}
 
@@ -59,7 +64,12 @@ public class SpecialCharsTextPane extends JTextPane {
 		SimpleAttributeSet attributes = new SimpleAttributeSet();
 		StyleConstants.setTabSet(attributes, tabSet);
 
-		doc.setParagraphAttributes(0, doc.getLength(), attributes, false);
+		updatingTabSize = true;
+		try {
+			doc.setParagraphAttributes(0, doc.getLength(), attributes, false);
+		} finally {
+			updatingTabSize = false;
+		}
 	}
 
 	public void setShowSpecialChars(boolean show) {
@@ -76,8 +86,11 @@ public class SpecialCharsTextPane extends JTextPane {
 	}
 
 	private void paintSpecialChars(Graphics g) {
+		Document doc = getDocument();
+		if (doc == null || doc.getLength() <= 0) {
+			return;
+		}
 		try {
-			Document doc = getDocument();
 			String text = doc.getText(0, doc.getLength());
 
 			for (int i = 0; i < text.length(); i++) {

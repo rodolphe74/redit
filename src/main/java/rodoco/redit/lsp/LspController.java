@@ -1,4 +1,4 @@
-package rodoco.lsp;
+package rodoco.redit.lsp;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -32,6 +32,8 @@ import org.eclipse.lsp4j.services.LanguageServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import rodoco.redit.syntax.LanguageDefinition;
+
 public class LspController {
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(LspController.class);
@@ -42,17 +44,27 @@ public class LspController {
 	private int documentVersion = 1;
 	private File currentFile;
 	private File workDir;
+	private LanguageDefinition language;
 	private ClangdLanguageClient client;
 	private Consumer<PublishDiagnosticsParams> diagnosticsListener;
 
 	public LspController(File initialFile) {
-		this(initialFile, new File("C:/Users/rodoc/HOME/develop/eclipse-workspace/redit"));
+		this(initialFile, new File("C:/Users/rodoc/HOME/develop/eclipse-workspace/redit"), null);
 	}
 
 	public LspController(File initialFile, File workDir) {
+		this(initialFile, workDir, null);
+	}
+
+	public LspController(File initialFile, File workDir, LanguageDefinition language) {
 		this.currentFile = initialFile;
 		this.workDir = (workDir != null && workDir.isDirectory()) ? workDir
 				: new File("C:/Users/rodoc/HOME/develop/eclipse-workspace/redit");
+		this.language = language;
+	}
+
+	public LanguageDefinition getLanguage() {
+		return resolveEffectiveLanguage(currentFile);
 	}
 
 	public void start(String initialContent) throws IOException {
@@ -62,7 +74,7 @@ public class LspController {
 		}
 
 		List<String> command = resolveServerCommand(currentFile);
-		String serverTag = isPythonFile(currentFile) ? "PYLSP" : "CLANGD";
+		String serverTag = resolveServerTag(command);
 
 		ProcessBuilder pb = new ProcessBuilder(command);
 		pb.directory(workDir);
@@ -137,35 +149,44 @@ public class LspController {
 			.didOpen(new DidOpenTextDocumentParams(doc));
 	}
 
-	private boolean isPythonFile(File file) {
-		if (file == null) {
-			return false;
+	private LanguageDefinition resolveEffectiveLanguage(File file) {
+		if (this.language != null && this.language != LanguageDefinition.PLAINTEXT) {
+			return this.language;
 		}
-		return file.getName()
-			.toLowerCase(Locale.ROOT)
-			.endsWith(".py");
+		LanguageDefinition fromFile = LanguageDefinition.fromFile(file);
+		if (fromFile != LanguageDefinition.PLAINTEXT) {
+			return fromFile;
+		}
+		return this.language != null ? this.language : fromFile;
 	}
 
 	private List<String> resolveServerCommand(File file) {
-		if (isPythonFile(file)) {
-			return List.of("pylsp.bat");
+		LanguageDefinition lang = resolveEffectiveLanguage(file);
+		if (lang.getCompletionStrategy() instanceof LanguageDefinition.CompletionStrategy.LspServer lsp) {
+			String command = lsp.command();
+			return List.of(command);
 		}
 		return List.of("clangd");
 	}
 
+	private String resolveServerTag(List<String> command) {
+		if (command == null || command.isEmpty()) {
+			return "CLANGD";
+		}
+		String exe = command.get(0)
+			.toLowerCase(Locale.ROOT);
+		if (exe.contains("pylsp")) {
+			return "PYLSP";
+		}
+		return "CLANGD";
+	}
+
 	private String detectLanguageId(File file) {
-		if (file == null) {
+		LanguageDefinition lang = resolveEffectiveLanguage(file);
+		if (lang == LanguageDefinition.PLAINTEXT) {
 			return "cpp";
 		}
-		String name = file.getName()
-			.toLowerCase(Locale.ROOT);
-		if (isPythonFile(file)) {
-			return "python";
-		}
-		if (name.endsWith(".c") || name.endsWith(".h")) {
-			return "c";
-		}
-		return "cpp";
+		return lang.getId();
 	}
 
 	public synchronized void updateDocument(String fullText) {

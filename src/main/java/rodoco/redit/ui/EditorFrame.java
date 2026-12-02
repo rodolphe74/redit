@@ -224,9 +224,8 @@ public class EditorFrame extends JFrame {
 		editMenu.add(undoMenuItem);
 		editMenu.add(redoMenuItem);
 
-		// À insérer dans la menuBar (par exemple entre "Fichier" et "Affichage")
-		menuBar.add(editMenu);
 		menuBar.add(fileMenu);
+		menuBar.add(editMenu);
 		menuBar.add(viewMenu);
 		setJMenuBar(menuBar);
 

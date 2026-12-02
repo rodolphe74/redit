@@ -8,37 +8,71 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.function.Supplier;
 
+import rodoco.redit.completion.PovrayCompletionProvider;
 import rodoco.redit.syntax.generated.CmakeLexer;
 import rodoco.redit.syntax.generated.CppLexer;
 import rodoco.redit.syntax.generated.JsonLexer;
+import rodoco.redit.syntax.generated.PovrayLexer;
 import rodoco.redit.syntax.generated.PythonLexer;
 import rodoco.redit.syntax.generated.XmlLexer;
 
 public enum LanguageDefinition {
 
-	PLAINTEXT("plaintext", "Texte", Set.of("txt", "md", "log"), false, null),
-	C("c", "C source file", Set.of("c", "h"), true, () -> new CppLexer(new StringReader(""))),
+	PLAINTEXT("plaintext", "Texte", Set.of("txt", "md", "log"), false, null, CompletionStrategy.none()),
+	C("c", "C source file", Set.of("c", "h"), true, () -> new CppLexer(new StringReader("")),
+			CompletionStrategy.lsp("clangd")),
 	CPP("cpp", "C++ source file", Set.of("cpp", "cc", "cxx", "hpp", "hh", "hxx"), true,
-			() -> new CppLexer(new StringReader(""))),
-	PYTHON("python", "Python source file", Set.of("py"), true, () -> new PythonLexer(new StringReader(""))),
+			() -> new CppLexer(new StringReader("")), CompletionStrategy.lsp("clangd")),
+	PYTHON("python", "Python source file", Set.of("py"), true, () -> new PythonLexer(new StringReader("")),
+			CompletionStrategy.lsp("pylsp.bat")),
 	XML("xml", "XML document", Set.of("xml", "xsd", "xsl", "xslt", "svg", "pom"), false,
-			() -> new XmlLexer(new StringReader(""))),
-	JSON("json", "JSON document", Set.of("json"), false, () -> new JsonLexer(new StringReader(""))),
-	CMAKE("cmake", "CMake script", Set.of("cmake"), false, () -> new CmakeLexer(new StringReader("")));
+			() -> new XmlLexer(new StringReader("")), CompletionStrategy.none()),
+	JSON("json", "JSON document", Set.of("json"), false, () -> new JsonLexer(new StringReader("")),
+			CompletionStrategy.none()),
+	POVRAY("povray", "POV-Ray scene", Set.of("pov", "inc"), true, () -> new PovrayLexer(new StringReader("")),
+			CompletionStrategy.local(PovrayCompletionProvider::new)),
+	CMAKE("cmake", "CMake script", Set.of("cmake"), false, () -> new CmakeLexer(new StringReader("")),
+			CompletionStrategy.none());
+
+	public sealed interface CompletionStrategy
+			permits CompletionStrategy.None, CompletionStrategy.LspServer, CompletionStrategy.LocalProvider {
+		record None() implements CompletionStrategy {
+		}
+
+		record LspServer(String command) implements CompletionStrategy {
+		}
+
+		record LocalProvider(Supplier<PovrayCompletionProvider> factory) implements CompletionStrategy {
+		}
+
+		static CompletionStrategy none() {
+			return new None();
+		}
+
+		static CompletionStrategy lsp(String command) {
+			return new LspServer(command);
+		}
+
+		static CompletionStrategy local(Supplier<PovrayCompletionProvider> factory) {
+			return new LocalProvider(factory);
+		}
+	}
 
 	private final String id;
 	private final String displayName;
 	private final Set<String> extensions;
 	private final boolean lspSupported;
 	private final Supplier<SyntaxLexer> lexerFactory;
+	private final CompletionStrategy completionStrategy;
 
 	LanguageDefinition(String id, String displayName, Set<String> extensions, boolean lspSupported,
-			Supplier<SyntaxLexer> lexerFactory) {
+			Supplier<SyntaxLexer> lexerFactory, CompletionStrategy completionStrategy) {
 		this.id = id;
 		this.displayName = displayName;
 		this.extensions = extensions;
 		this.lspSupported = lspSupported;
 		this.lexerFactory = lexerFactory;
+		this.completionStrategy = completionStrategy != null ? completionStrategy : CompletionStrategy.none();
 	}
 
 	public String getId() {
@@ -55,6 +89,10 @@ public enum LanguageDefinition {
 
 	public boolean isLspSupported() {
 		return lspSupported;
+	}
+
+	public CompletionStrategy getCompletionStrategy() {
+		return completionStrategy;
 	}
 
 	public boolean hasSyntaxHighlighting() {
@@ -77,6 +115,9 @@ public enum LanguageDefinition {
 			.toLowerCase(Locale.ROOT);
 		if ("c++".equals(normalized)) {
 			return CPP;
+		}
+		if ("pov".equals(normalized)) {
+			return POVRAY;
 		}
 		for (LanguageDefinition lang : values()) {
 			if (lang.id.equalsIgnoreCase(normalized)) {

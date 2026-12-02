@@ -98,10 +98,13 @@ public class CompletionPopup extends JPopupMenu {
 		}
 	}
 
+	private static final int MAX_FILTER_RESULTS = 150;
+
 	public void filter(String prefix) {
 		String lowerPrefix = prefix != null ? prefix.toLowerCase() : "";
 		model.clear();
 
+		int added = 0;
 		for (CompletionItem item : allItems) {
 			if (item == null) {
 				continue;
@@ -110,6 +113,10 @@ public class CompletionPopup extends JPopupMenu {
 			if (key != null && (lowerPrefix.isEmpty() || key.toLowerCase()
 				.startsWith(lowerPrefix))) {
 				model.addElement(item);
+				added++;
+				if (added >= MAX_FILTER_RESULTS) {
+					break;
+				}
 			}
 		}
 
@@ -121,10 +128,12 @@ public class CompletionPopup extends JPopupMenu {
 			list.setVisibleRowCount(visibleRows);
 
 			Rectangle cellBounds = list.getCellBounds(0, 0);
-			int rowHeight = cellBounds != null ? cellBounds.height : 22;
-			scrollPane.setPreferredSize(new Dimension(POPUP_WIDTH, rowHeight * visibleRows));
-
-			pack();
+			int rowHeight = cellBounds != null && cellBounds.height > 0 ? cellBounds.height : 22;
+			Dimension desiredScrollSize = new Dimension(POPUP_WIDTH, rowHeight * visibleRows);
+			if (!desiredScrollSize.equals(scrollPane.getPreferredSize())) {
+				scrollPane.setPreferredSize(desiredScrollSize);
+				pack();
+			}
 		} else {
 			setVisible(false);
 		}

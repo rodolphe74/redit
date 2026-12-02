@@ -10,7 +10,7 @@ import org.slf4j.LoggerFactory;
 import com.formdev.flatlaf.FlatDarkLaf;
 
 import rodoco.redit.controller.EditorController;
-import rodoco.redit.service.CodeIndentationService;
+import rodoco.redit.service.CodeLexerIndentationService;
 import rodoco.redit.service.DocumentFileService;
 import rodoco.redit.service.EditorStateService;
 import rodoco.redit.ui.EditorFrame;
@@ -42,7 +42,7 @@ public class Redit {
 				frame.setLspEnabledSelected(state.lspEnabled());
 				frame.setExpandTabsSelected(state.expandTabs());
 
-				CodeIndentationService indentationService = new CodeIndentationService();
+				CodeLexerIndentationService indentationService = new CodeLexerIndentationService();
 				EditorController controller = new EditorController(frame, fileService, indentationService, stateService,
 						state);
 

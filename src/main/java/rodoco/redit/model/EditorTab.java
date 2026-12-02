@@ -9,7 +9,7 @@ import javax.swing.undo.UndoManager;
 
 import org.eclipse.lsp4j.Diagnostic;
 
-import rodoco.lsp.LspController;
+import rodoco.redit.lsp.LspController;
 import rodoco.redit.syntax.LanguageDefinition;
 import rodoco.redit.ui.SpecialCharsTextPane;
 

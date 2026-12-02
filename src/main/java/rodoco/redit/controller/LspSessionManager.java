@@ -14,6 +14,7 @@ import javax.swing.JFrame;
 import javax.swing.JScrollPane;
 import javax.swing.SwingUtilities;
 import javax.swing.text.BadLocationException;
+import javax.swing.text.Document;
 import javax.swing.text.Element;
 
 import org.eclipse.lsp4j.CompletionItem;
@@ -21,9 +22,11 @@ import org.eclipse.lsp4j.PublishDiagnosticsParams;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import rodoco.lsp.LspController;
+import rodoco.redit.completion.PovrayCompletionProvider;
+import rodoco.redit.lsp.LspController;
 import rodoco.redit.model.EditorTab;
 import rodoco.redit.service.DocumentFileService;
+import rodoco.redit.syntax.LanguageDefinition;
 import rodoco.redit.ui.CompletionPopup;
 import rodoco.redit.ui.DiagnosticMargin;
 import rodoco.redit.ui.SignaturePopup;
@@ -41,6 +44,10 @@ public class LspSessionManager {
 	private final CompletionPopup completionPopup;
 	private final SignaturePopup signaturePopup;
 
+	private UndoRedoController undoRedoController;
+	private Consumer<EditorTab> onCompletionApplied;
+	private boolean insertingCompletion = false;
+
 	public LspSessionManager(JFrame owner, DocumentFileService fileService, Supplier<EditorTab> activeTabSupplier,
 			BooleanSupplier lspEnabledSupplier, Predicate<EditorTab> lspSupportedPredicate,
 			Consumer<EditorTab> syncDocumentCallback) {
@@ -51,6 +58,18 @@ public class LspSessionManager {
 		this.syncDocumentCallback = syncDocumentCallback;
 		this.completionPopup = new CompletionPopup(this::insertCompletion);
 		this.signaturePopup = new SignaturePopup(owner);
+	}
+
+	public void setUndoRedoController(UndoRedoController undoRedoController) {
+		this.undoRedoController = undoRedoController;
+	}
+
+	public void setOnCompletionApplied(Consumer<EditorTab> onCompletionApplied) {
+		this.onCompletionApplied = onCompletionApplied;
+	}
+
+	public boolean isInsertingCompletion() {
+		return insertingCompletion;
 	}
 
 	public CompletionPopup getCompletionPopup() {
@@ -71,7 +90,7 @@ public class LspSessionManager {
 	public void attachAndStart(EditorTab tab, String content) throws Exception {
 		File activeLspFile = fileService.resolveActiveLspFile(tab.getFile(), tab.getVirtualFile());
 		File workDir = fileService.resolveWorkDir(tab.getFile());
-		LspController lspController = new LspController(activeLspFile, workDir);
+		LspController lspController = new LspController(activeLspFile, workDir, tab.getLanguage());
 		tab.setLspController(lspController);
 
 		lspController.setDiagnosticsListener(params -> applyDiagnosticsToTab(tab, lspController, params));
@@ -117,32 +136,68 @@ public class LspSessionManager {
 	}
 
 	public void triggerCompletion(EditorTab tab) {
-		if (!lspEnabledSupplier.getAsBoolean() || !lspSupportedPredicate.test(tab) || tab.getLspController() == null) {
+		if (insertingCompletion || tab == null || !lspEnabledSupplier.getAsBoolean()) {
 			return;
 		}
-		try {
-			SpecialCharsTextPane textPane = tab.getTextPane();
-			int caretPos = textPane.getCaretPosition();
-			Element root = textPane.getDocument()
-				.getDefaultRootElement();
-			int line = root.getElementIndex(caretPos);
-			int col = caretPos - root.getElement(line)
-				.getStartOffset();
 
-			tab.getLspController()
-				.requestCompletion(line, col)
-				.thenAccept(items -> SwingUtilities.invokeLater(() -> {
-					if (activeTabSupplier.get() == tab) {
-						showCompletionPopup(textPane, items);
+		LanguageDefinition.CompletionStrategy strategy = tab.getLanguage()
+			.getCompletionStrategy();
+
+		if (strategy instanceof LanguageDefinition.CompletionStrategy.LspServer) {
+			if (!lspSupportedPredicate.test(tab) || tab.getLspController() == null) {
+				return;
+			}
+			try {
+				SpecialCharsTextPane textPane = tab.getTextPane();
+				int caretPos = textPane.getCaretPosition();
+				Element root = textPane.getDocument()
+					.getDefaultRootElement();
+				int line = root.getElementIndex(caretPos);
+				int col = caretPos - root.getElement(line)
+					.getStartOffset();
+
+				tab.getLspController()
+					.requestCompletion(line, col)
+					.thenAccept(items -> SwingUtilities.invokeLater(() -> {
+						if (!insertingCompletion && activeTabSupplier.get() == tab) {
+							showCompletionPopup(tab, textPane, items);
+						}
+					}));
+			} catch (Exception ex) {
+				LOGGER.error("Erreur lors du déclenchement de la complétion LSP", ex);
+			}
+		} else if (strategy instanceof LanguageDefinition.CompletionStrategy.LocalProvider localProvider) {
+			try {
+				SpecialCharsTextPane textPane = tab.getTextPane();
+				String beforeCaret = getCurrentLinePrefix(textPane);
+				if (isIncludeLinePrefix(beforeCaret)) {
+					completionPopup.setVisible(false);
+					return;
+				}
+				String prefix = PovrayCompletionProvider.extractPrefixBeforeCaret(beforeCaret);
+				if (prefix.isBlank()) {
+					completionPopup.setVisible(false);
+					return;
+				}
+
+				Supplier<PovrayCompletionProvider> supplier = localProvider.factory();
+				List<CompletionItem> items = supplier.get()
+					.suggest(prefix);
+
+				SwingUtilities.invokeLater(() -> {
+					if (!insertingCompletion && activeTabSupplier.get() == tab) {
+						showCompletionPopup(tab, textPane, items);
 					}
-				}));
-		} catch (Exception ex) {
-			LOGGER.error("Erreur lors du déclenchement de la complétion", ex);
+				});
+			} catch (Exception ex) {
+				LOGGER.error("Erreur lors du déclenchement de la complétion locale", ex);
+			}
 		}
 	}
 
 	public void triggerSignatureHelp(EditorTab tab) {
-		if (!lspEnabledSupplier.getAsBoolean() || !lspSupportedPredicate.test(tab) || tab.getLspController() == null) {
+		if (insertingCompletion || tab == null || !lspEnabledSupplier.getAsBoolean() || !lspSupportedPredicate.test(tab)
+				|| tab.getLspController() == null) {
 			return;
 		}
 		try {
@@ -157,7 +212,7 @@ public class LspSessionManager {
 			tab.getLspController()
 				.requestSignatureHelp(line, col)
 				.thenAccept(sigHelp -> SwingUtilities.invokeLater(() -> {
-					if (activeTabSupplier.get() == tab) {
+					if (!insertingCompletion && activeTabSupplier.get() == tab) {
 						signaturePopup.showSignature(textPane, sigHelp);
 					}
 				}));
@@ -167,7 +222,13 @@ public class LspSessionManager {
 	}
 
 	public void handleTextInserted(EditorTab tab, SpecialCharsTextPane textPane) {
+		if (insertingCompletion) {
+			return;
+		}
 		SwingUtilities.invokeLater(() -> {
+			if (insertingCompletion) {
+				return;
+			}
 			try {
 				String prefix = getCurrentLinePrefix(textPane);
 				if (prefix.endsWith(".") || prefix.endsWith("->") || prefix.endsWith("::")) {
@@ -181,23 +242,35 @@ public class LspSessionManager {
 					signaturePopup.hidePopup();
 				}
 				if (completionPopup.isShowing()) {
-					String word = getCurrentWordPrefix(textPane);
+					String word = getCompletionPrefix(tab, textPane);
 					if (word.isEmpty()) {
 						completionPopup.setVisible(false);
 					} else {
 						completionPopup.filter(word);
 					}
 				}
-			} catch (BadLocationException ex) {
+			} catch (Exception ex) {
 				LOGGER.error("Erreur lecture préfixe", ex);
 			}
 		});
 	}
 
 	public void handleTextRemoved(SpecialCharsTextPane textPane) {
+		if (insertingCompletion) {
+			return;
+		}
 		SwingUtilities.invokeLater(() -> {
+			if (insertingCompletion) {
+				return;
+			}
 			if (completionPopup.isShowing()) {
-				completionPopup.filter(getCurrentWordPrefix(textPane));
+				EditorTab active = activeTabSupplier.get();
+				String word = getCompletionPrefix(active, textPane);
+				if (word.isEmpty()) {
+					completionPopup.setVisible(false);
+				} else {
+					completionPopup.filter(word);
+				}
 			}
 		});
 	}
@@ -232,12 +305,18 @@ public class LspSessionManager {
 			.findInScrollPane(SwingUtilities.getAncestorOfClass(JScrollPane.class, tab.getTextPane()));
 	}
 
-	private void showCompletionPopup(SpecialCharsTextPane textPane, List<CompletionItem> items) {
-		if (items == null || items.isEmpty()) {
+	private void showCompletionPopup(EditorTab tab, SpecialCharsTextPane textPane, List<CompletionItem> items) {
+		if (items == null || items.isEmpty() || !textPane.isShowing()) {
 			return;
 		}
+		String prefix = getCompletionPrefix(tab, textPane);
+		if (prefix.isEmpty()) {
+			completionPopup.setVisible(false);
+			return;
+		}
+
 		completionPopup.setItems(items);
-		completionPopup.filter(getCurrentWordPrefix(textPane));
+		completionPopup.filter(prefix);
 
 		if (completionPopup.isEmpty()) {
 			completionPopup.setVisible(false);
@@ -245,7 +324,10 @@ public class LspSessionManager {
 		}
 
 		try {
-			Rectangle2D rect = textPane.modelToView2D(textPane.getCaretPosition());
+			int docLen = textPane.getDocument()
+				.getLength();
+			int pos = Math.max(0, Math.min(textPane.getCaretPosition(), docLen));
+			Rectangle2D rect = textPane.modelToView2D(pos);
 			if (rect != null) {
 				completionPopup.show(textPane, (int) rect.getX(), (int) (rect.getY() + rect.getHeight()));
 			}
@@ -254,26 +336,44 @@ public class LspSessionManager {
 		}
 	}
 
-	private String getCurrentLinePrefix(SpecialCharsTextPane textPane) throws BadLocationException {
-		int caretPos = textPane.getCaretPosition();
-		var doc = textPane.getDocument();
-		Element root = doc.getDefaultRootElement();
-		int line = root.getElementIndex(caretPos);
-		int lineStart = root.getElement(line)
-			.getStartOffset();
-		return doc.getText(lineStart, caretPos - lineStart);
+	private String getCompletionPrefix(EditorTab tab, SpecialCharsTextPane textPane) {
+		if (tab != null && tab.getLanguage()
+			.getCompletionStrategy() instanceof LanguageDefinition.CompletionStrategy.LocalProvider) {
+			String linePrefix = getCurrentLinePrefix(textPane);
+			if (isIncludeLinePrefix(linePrefix)) {
+				return "";
+			}
+			return PovrayCompletionProvider.extractPrefixBeforeCaret(linePrefix);
+		}
+		return getCurrentWordPrefix(textPane);
+	}
+
+	private String getCurrentLinePrefix(SpecialCharsTextPane textPane) {
+		try {
+			Document doc = textPane.getDocument();
+			int caretPos = Math.max(0, Math.min(textPane.getCaretPosition(), doc.getLength()));
+			Element root = doc.getDefaultRootElement();
+			int line = Math.max(0, Math.min(root.getElementIndex(caretPos), root.getElementCount() - 1));
+			int lineStart = root.getElement(line)
+				.getStartOffset();
+			int safeStart = Math.max(0, Math.min(lineStart, caretPos));
+			return doc.getText(safeStart, caretPos - safeStart);
+		} catch (BadLocationException ex) {
+			return "";
+		}
 	}
 
 	private String getCurrentWordPrefix(SpecialCharsTextPane textPane) {
 		try {
-			int caretPos = textPane.getCaretPosition();
-			var doc = textPane.getDocument();
+			Document doc = textPane.getDocument();
+			int caretPos = Math.max(0, Math.min(textPane.getCaretPosition(), doc.getLength()));
 			Element root = doc.getDefaultRootElement();
-			int line = root.getElementIndex(caretPos);
+			int line = Math.max(0, Math.min(root.getElementIndex(caretPos), root.getElementCount() - 1));
 			int lineStart = root.getElement(line)
 				.getStartOffset();
+			int safeStart = Math.max(0, Math.min(lineStart, caretPos));
 
-			String linePrefix = doc.getText(lineStart, caretPos - lineStart);
+			String linePrefix = doc.getText(safeStart, caretPos - safeStart);
 			boolean includeContext = isIncludeLinePrefix(linePrefix);
 			int i = linePrefix.length() - 1;
 			while (i >= 0 && isPrefixChar(linePrefix.charAt(i), includeContext)) {
@@ -286,34 +386,62 @@ public class LspSessionManager {
 	}
 
 	private void insertCompletion(String text) {
+		if (text == null || insertingCompletion) {
+			return;
+		}
 		EditorTab active = activeTabSupplier.get();
 		if (active == null) {
 			return;
 		}
-		SpecialCharsTextPane textPane = active.getTextPane();
-		try {
-			int caretPos = textPane.getCaretPosition();
-			var doc = textPane.getDocument();
-			Element root = doc.getDefaultRootElement();
-			int line = root.getElementIndex(caretPos);
-			int lineStart = root.getElement(line)
-				.getStartOffset();
 
-			String linePrefix = doc.getText(lineStart, caretPos - lineStart);
-			boolean includeContext = isIncludeLinePrefix(linePrefix);
-			int i = linePrefix.length() - 1;
-			while (i >= 0 && isPrefixChar(linePrefix.charAt(i), includeContext)) {
-				i--;
+		Runnable applyInsert = () -> {
+			if (insertingCompletion) {
+				return;
 			}
+			insertingCompletion = true;
+			boolean applied = false;
+			try {
+				hidePopups();
+				SpecialCharsTextPane textPane = active.getTextPane();
+				Document doc = textPane.getDocument();
+				int docLen = doc.getLength();
+				int caretBefore = Math.max(0, Math.min(textPane.getCaretPosition(), docLen));
+				String prefix = getCompletionPrefix(active, textPane);
+				int wordStart = Math.max(0, Math.min(caretBefore - prefix.length(), docLen));
+				int replaceLen = Math.max(0, Math.min(caretBefore - wordStart, docLen - wordStart));
 
-			int wordStart = lineStart + i + 1;
-			int replaceLen = caretPos - wordStart;
+				String deleted = (replaceLen > 0) ? doc.getText(wordStart, replaceLen) : "";
 
-			doc.remove(wordStart, replaceLen);
-			doc.insertString(wordStart, text, null);
-			syncDocumentCallback.accept(active);
-		} catch (BadLocationException ex) {
-			LOGGER.error("Erreur insertion complétion", ex);
+				if (replaceLen > 0) {
+					doc.remove(wordStart, replaceLen);
+				}
+				doc.insertString(wordStart, text, null);
+
+				int newCaretPos = Math.max(0, Math.min(wordStart + text.length(), doc.getLength()));
+				textPane.setCaretPosition(newCaretPos);
+
+				if (undoRedoController != null) {
+					undoRedoController.recordReplacement(active, wordStart, deleted, text, caretBefore, newCaretPos);
+				}
+
+				if (syncDocumentCallback != null) {
+					syncDocumentCallback.accept(active);
+				}
+				applied = true;
+			} catch (BadLocationException ex) {
+				LOGGER.error("Erreur insertion complétion", ex);
+			} finally {
+				insertingCompletion = false;
+			}
+			if (applied && onCompletionApplied != null) {
+				onCompletionApplied.accept(active);
+			}
+		};
+
+		if (SwingUtilities.isEventDispatchThread()) {
+			applyInsert.run();
+		} else {
+			SwingUtilities.invokeLater(applyInsert);
 		}
 	}
 
