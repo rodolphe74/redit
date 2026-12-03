@@ -40,7 +40,6 @@ import org.slf4j.LoggerFactory;
 import rodoco.redit.lsp.LspController;
 import rodoco.redit.model.EditorTab;
 import rodoco.redit.service.CodeFormattingService;
-import rodoco.redit.service.CodeFormattingServiceOld;
 import rodoco.redit.service.CodeLexerIndentationService;
 import rodoco.redit.service.DocumentFileService;
 import rodoco.redit.service.EditorStateService;
