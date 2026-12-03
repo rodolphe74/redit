@@ -4,7 +4,9 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Image;
 import java.awt.Insets;
+import java.awt.Taskbar;
 import java.awt.Toolkit;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.event.ActionEvent;
@@ -12,10 +14,16 @@ import java.awt.event.ActionListener;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
+import java.awt.image.BufferedImage;
+import java.io.InputStream;
 import java.nio.charset.Charset;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
+import javax.imageio.ImageIO;
 import javax.swing.AbstractAction;
 import javax.swing.AbstractButton;
 import javax.swing.Action;
@@ -45,6 +53,9 @@ import javax.swing.event.PopupMenuEvent;
 import javax.swing.event.PopupMenuListener;
 import javax.swing.text.JTextComponent;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import rodoco.redit.completion.PovrayCompletionProvider;
 import rodoco.redit.completion.PovrayInsertMenu;
 import rodoco.redit.syntax.LanguageDefinition;
@@ -52,7 +63,9 @@ import rodoco.redit.syntax.LanguageDefinition;
 public class EditorFrame extends JFrame {
 
 	private static final long serialVersionUID = 1L;
+	private static final Logger LOGGER = LoggerFactory.getLogger(EditorFrame.class);
 	private static final boolean MAC_OS = System.getProperty("os.name", "").toLowerCase().contains("mac");
+	private static final String DEFAULT_ICON_RESOURCE = "/duke_icon_round.png";
 
 	private final JTabbedPane tabbedPane;
 	private final StatusBar statusBar;
@@ -101,12 +114,24 @@ public class EditorFrame extends JFrame {
 	};
 	private Runnable onSettingsRequested = () -> {
 	};
-	
 
 	public EditorFrame() {
+		this(750, 520, null, null);
+	}
+
+	public EditorFrame(int width, int height, Integer x, Integer y) {
 		setTitle("Redit — Nouveau document");
-		setSize(750, 520);
+		setSize(width, height);
+		setMinimumSize(new Dimension(480, 320));
 		setDefaultCloseOperation(EXIT_ON_CLOSE);
+
+		if (x != null && y != null) {
+			setLocation(x, y);
+		} else {
+			setLocationRelativeTo(null);
+		}
+
+		loadDefaultAppIcon();
 
 		tabbedPane = new JTabbedPane();
 		tabbedPane.setTabLayoutPolicy(JTabbedPane.SCROLL_TAB_LAYOUT);
@@ -129,6 +154,63 @@ public class EditorFrame extends JFrame {
 		add(statusBar, BorderLayout.SOUTH);
 		initMenuAndToolbar();
 		bindGlobalShortcuts();
+	}
+
+	private void loadDefaultAppIcon() {
+		BufferedImage icon = loadPngFromClasspath(DEFAULT_ICON_RESOURCE);
+		if (icon != null) {
+			setAppIcon(icon);
+		}
+	}
+
+	private BufferedImage loadPngFromClasspath(String resourcePath) {
+		try (InputStream in = EditorFrame.class.getResourceAsStream(resourcePath)) {
+			if (in == null) {
+				return null;
+			}
+			return ImageIO.read(in);
+		} catch (Exception ex) {
+			LOGGER.debug("Impossible de charger l'icône depuis le classpath ({})", resourcePath, ex);
+			return null;
+		}
+	}
+
+	public void setAppIcon(Path pngPath) {
+		if (pngPath == null || !Files.isRegularFile(pngPath)) {
+			return;
+		}
+		try (InputStream in = Files.newInputStream(pngPath)) {
+			BufferedImage image = ImageIO.read(in);
+			if (image != null) {
+				setAppIcon(image);
+			}
+		} catch (Exception ex) {
+			LOGGER.warn("Impossible de charger l'icône PNG depuis {}", pngPath, ex);
+		}
+	}
+
+	public void setAppIcon(BufferedImage baseImage) {
+		if (baseImage == null) {
+			return;
+		}
+		List<Image> variants = List.of(
+				baseImage,
+				baseImage.getScaledInstance(256, 256, Image.SCALE_SMOOTH),
+				baseImage.getScaledInstance(128, 128, Image.SCALE_SMOOTH),
+				baseImage.getScaledInstance(64, 64, Image.SCALE_SMOOTH),
+				baseImage.getScaledInstance(32, 32, Image.SCALE_SMOOTH),
+				baseImage.getScaledInstance(16, 16, Image.SCALE_SMOOTH));
+		setIconImages(variants);
+		setIconImage(baseImage);
+
+		try {
+			Taskbar taskbar = Taskbar.getTaskbar();
+			if (taskbar.isSupported(Taskbar.Feature.ICON_IMAGE)) {
+				taskbar.setIconImage(baseImage);
+			}
+		} catch (Exception ex) {
+			LOGGER.debug("Mise à jour de l'icône Taskbar non supportée ou ignorée", ex);
+		}
 	}
 
 	private void initMenuAndToolbar() {
@@ -801,7 +883,7 @@ public class EditorFrame extends JFrame {
 		this.onRedoRequested = onRedoRequested != null ? onRedoRequested : () -> {
 		};
 	}
-	
+
 	public void setOnSettingsRequested(Runnable onSettingsRequested) {
 		this.onSettingsRequested = onSettingsRequested != null ? onSettingsRequested : () -> {
 		};
