@@ -1,6 +1,6 @@
 # redit
 
-Un editeur écrit en Java dont les caracteristiques principales :
+Un editeur écrit en Java dont les caracteristiques principales sont :
   - Pilotage LSP (clang, pylsp)
   - Mode Povray (jamais trouvé un editeur qui me satisfasse pour povray, autant le faire soi même)
   - Indentation automatique
