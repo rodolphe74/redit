@@ -1,7 +1,13 @@
 # redit
 
+Un editeur écrit en Java dont les caracteristiques principales :
+  - Pilotage LSP (clang, pylsp)
+  - Mode Povray (jamais trouvé un editeur qui me satifisfasse pour povray, autant le faire soi même)
+  - Indentation automatique
+  - a suivre ...
+
 <p align="center">
   <img src="src/main/resources/duke_type.png" width="50%" alt="Java Duke typewritter">
 </p
 
-Editeur compatible LSP orienté C et C++
+
