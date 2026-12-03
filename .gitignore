@@ -18,3 +18,5 @@ buildNumber.properties
 
 .settings
 .project
+.DS_Store
+**/.DS_Store

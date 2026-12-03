@@ -6,10 +6,12 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Insets;
 import java.awt.Toolkit;
+import java.awt.datatransfer.DataFlavor;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
 import java.nio.charset.Charset;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -28,12 +30,20 @@ import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JToggleButton;
 import javax.swing.JToolBar;
+import javax.swing.JViewport;
 import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import javax.swing.event.MenuEvent;
+import javax.swing.event.MenuListener;
+import javax.swing.event.PopupMenuEvent;
+import javax.swing.event.PopupMenuListener;
+import javax.swing.text.JTextComponent;
 
 import rodoco.redit.completion.PovrayCompletionProvider;
 import rodoco.redit.completion.PovrayInsertMenu;
@@ -54,6 +64,10 @@ public class EditorFrame extends JFrame {
 	private JToggleButton expandTabsToggle;
 	private JMenuItem undoMenuItem;
 	private JMenuItem redoMenuItem;
+	private JMenuItem cutMenuItem;
+	private JMenuItem copyMenuItem;
+	private JMenuItem pasteMenuItem;
+	private JMenuItem selectAllMenuItem;
 	private JButton undoButton;
 	private JButton redoButton;
 	private final JMenu povrayMenu = new JMenu("POV-Ray");
@@ -242,10 +256,48 @@ public class EditorFrame extends JFrame {
 		undoMenuItem = new JMenuItem(undoAction);
 		redoMenuItem = new JMenuItem(redoAction);
 
-		JMenu editMenu = new JMenu("Édition");
-		editMenu.add(undoMenuItem);
-		editMenu.add(redoMenuItem);
-		editMenu.addSeparator();
+		cutMenuItem = new JMenuItem("Couper");
+		cutMenuItem.setAccelerator(menuShortcut(KeyEvent.VK_X));
+		cutMenuItem.setToolTipText("Couper (" + formatShortcutLabel(KeyEvent.VK_X, false, false) + ")");
+		cutMenuItem.addActionListener(e -> {
+			SpecialCharsTextPane editor = getActiveEditor();
+			if (editor != null) {
+				editor.cut();
+			}
+		});
+
+		copyMenuItem = new JMenuItem("Copier");
+		copyMenuItem.setAccelerator(menuShortcut(KeyEvent.VK_C));
+		copyMenuItem.setToolTipText("Copier (" + formatShortcutLabel(KeyEvent.VK_C, false, false) + ")");
+		copyMenuItem.addActionListener(e -> {
+			SpecialCharsTextPane editor = getActiveEditor();
+			if (editor != null) {
+				editor.copy();
+			}
+		});
+
+		pasteMenuItem = new JMenuItem("Coller");
+		pasteMenuItem.setAccelerator(menuShortcut(KeyEvent.VK_V));
+		pasteMenuItem.setToolTipText("Coller (" + formatShortcutLabel(KeyEvent.VK_V, false, false) + ")");
+		pasteMenuItem.addActionListener(e -> {
+			SpecialCharsTextPane editor = getActiveEditor();
+			if (editor != null) {
+				editor.paste();
+			}
+		});
+
+		selectAllMenuItem = new JMenuItem("Tout sélectionner");
+		selectAllMenuItem.setAccelerator(menuShortcut(KeyEvent.VK_A));
+		selectAllMenuItem
+				.setToolTipText("Tout sélectionner (" + formatShortcutLabel(KeyEvent.VK_A, false, false) + ")");
+		selectAllMenuItem.addActionListener(e -> {
+			SpecialCharsTextPane editor = getActiveEditor();
+			if (editor != null) {
+				editor.requestFocusInWindow();
+				editor.selectAll();
+			}
+		});
+
 		formatMenuItem = new JMenuItem("Formater le document");
 		formatMenuItem.setAccelerator(menuShortcutWithAlt(KeyEvent.VK_L));
 		formatMenuItem.setToolTipText("Formater le document (" + formatShortcutLabel(KeyEvent.VK_L, false, true) + ")");
@@ -254,7 +306,34 @@ public class EditorFrame extends JFrame {
 				onFormatRequested.run();
 			}
 		});
+
+		JMenu editMenu = new JMenu("Édition");
+		editMenu.add(undoMenuItem);
+		editMenu.add(redoMenuItem);
+		editMenu.addSeparator();
+		editMenu.add(cutMenuItem);
+		editMenu.add(copyMenuItem);
+		editMenu.add(pasteMenuItem);
+		editMenu.addSeparator();
+		editMenu.add(selectAllMenuItem);
+		editMenu.addSeparator();
 		editMenu.add(formatMenuItem);
+
+		editMenu.addMenuListener(new MenuListener() {
+			@Override
+			public void menuSelected(MenuEvent e) {
+				updateClipboardMenuState(getActiveEditor(), cutMenuItem, copyMenuItem, pasteMenuItem,
+						selectAllMenuItem);
+			}
+
+			@Override
+			public void menuDeselected(MenuEvent e) {
+			}
+
+			@Override
+			public void menuCanceled(MenuEvent e) {
+			}
+		});
 
 		menuBar.add(fileMenu);
 		menuBar.add(editMenu);
@@ -286,6 +365,112 @@ public class EditorFrame extends JFrame {
 		toolBar.add(lspToggle);
 
 		add(toolBar, BorderLayout.NORTH);
+	}
+
+	private JPopupMenu createEditorContextMenu(SpecialCharsTextPane editor) {
+		JPopupMenu popup = new JPopupMenu();
+
+		JMenuItem ctxUndo = new JMenuItem("Annuler");
+		ctxUndo.setAccelerator(menuShortcut(KeyEvent.VK_Z));
+		ctxUndo.addActionListener(e -> onUndoRequested.run());
+
+		JMenuItem ctxRedo = new JMenuItem("Rétablir");
+		ctxRedo.setAccelerator(menuShortcut(KeyEvent.VK_Y));
+		ctxRedo.addActionListener(e -> onRedoRequested.run());
+
+		JMenuItem ctxCut = new JMenuItem("Couper");
+		ctxCut.setAccelerator(menuShortcut(KeyEvent.VK_X));
+		ctxCut.addActionListener(e -> editor.cut());
+
+		JMenuItem ctxCopy = new JMenuItem("Copier");
+		ctxCopy.setAccelerator(menuShortcut(KeyEvent.VK_C));
+		ctxCopy.addActionListener(e -> editor.copy());
+
+		JMenuItem ctxPaste = new JMenuItem("Coller");
+		ctxPaste.setAccelerator(menuShortcut(KeyEvent.VK_V));
+		ctxPaste.addActionListener(e -> editor.paste());
+
+		JMenuItem ctxSelectAll = new JMenuItem("Tout sélectionner");
+		ctxSelectAll.setAccelerator(menuShortcut(KeyEvent.VK_A));
+		ctxSelectAll.addActionListener(e -> {
+			editor.requestFocusInWindow();
+			editor.selectAll();
+		});
+
+		JMenuItem ctxFormat = new JMenuItem("Formater le document");
+		ctxFormat.setAccelerator(menuShortcutWithAlt(KeyEvent.VK_L));
+		ctxFormat.addActionListener(e -> {
+			if (onFormatRequested != null) {
+				onFormatRequested.run();
+			}
+		});
+
+		popup.add(ctxUndo);
+		popup.add(ctxRedo);
+		popup.addSeparator();
+		popup.add(ctxCut);
+		popup.add(ctxCopy);
+		popup.add(ctxPaste);
+		popup.addSeparator();
+		popup.add(ctxSelectAll);
+		popup.addSeparator();
+		popup.add(ctxFormat);
+
+		popup.addPopupMenuListener(new PopupMenuListener() {
+			@Override
+			public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
+				ctxUndo.setEnabled(undoMenuItem != null && undoMenuItem.isEnabled());
+				ctxRedo.setEnabled(redoMenuItem != null && redoMenuItem.isEnabled());
+				ctxFormat.setEnabled(formatMenuItem != null && formatMenuItem.isEnabled());
+				updateClipboardMenuState(editor, ctxCut, ctxCopy, ctxPaste, ctxSelectAll);
+			}
+
+			@Override
+			public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {
+			}
+
+			@Override
+			public void popupMenuCanceled(PopupMenuEvent e) {
+			}
+		});
+
+		return popup;
+	}
+
+	private void updateClipboardMenuState(JTextComponent editor, JMenuItem cutItem, JMenuItem copyItem,
+			JMenuItem pasteItem, JMenuItem selectAllItem) {
+		if (editor == null) {
+			cutItem.setEnabled(false);
+			copyItem.setEnabled(false);
+			pasteItem.setEnabled(false);
+			selectAllItem.setEnabled(false);
+			return;
+		}
+		boolean editable = editor.isEditable() && editor.isEnabled();
+		boolean hasSelection = editor.getSelectionStart() != editor.getSelectionEnd();
+		cutItem.setEnabled(editable && hasSelection);
+		copyItem.setEnabled(hasSelection);
+		pasteItem.setEnabled(editable && hasClipboardText());
+		selectAllItem.setEnabled(editor.getDocument().getLength() > 0);
+	}
+
+	private boolean hasClipboardText() {
+		try {
+			return Toolkit.getDefaultToolkit().getSystemClipboard().isDataFlavorAvailable(DataFlavor.stringFlavor);
+		} catch (Exception ex) {
+			return true;
+		}
+	}
+
+	public SpecialCharsTextPane getActiveEditor() {
+		Component selected = tabbedPane.getSelectedComponent();
+		if (selected instanceof JScrollPane scrollPane) {
+			JViewport viewport = scrollPane.getViewport();
+			if (viewport != null && viewport.getView() instanceof SpecialCharsTextPane textPane) {
+				return textPane;
+			}
+		}
+		return null;
 	}
 
 	private void initPovrayMenu(JMenuBar menuBar) {
@@ -377,6 +562,35 @@ public class EditorFrame extends JFrame {
 	public int addEditorTab(String title, SpecialCharsTextPane textPane) {
 		adjustingTabs = true;
 		try {
+			JPopupMenu contextMenu = createEditorContextMenu(textPane);
+			textPane.setComponentPopupMenu(contextMenu);
+			textPane.addMouseListener(new java.awt.event.MouseAdapter() {
+				@Override
+				public void mousePressed(java.awt.event.MouseEvent e) {
+					maybeShowPopup(e);
+				}
+
+				@Override
+				public void mouseReleased(java.awt.event.MouseEvent e) {
+					maybeShowPopup(e);
+				}
+
+				private void maybeShowPopup(MouseEvent e) {
+					boolean isSecondaryButton = e.isPopupTrigger() || SwingUtilities.isRightMouseButton(e)
+							|| e.getButton() == MouseEvent.BUTTON3 || e.getButton() == MouseEvent.BUTTON2;
+					boolean isCmdOrCtrlClick = (e.getButton() == MouseEvent.BUTTON1)
+							&& (e.isMetaDown() || e.isControlDown());
+
+					if (isSecondaryButton || isCmdOrCtrlClick) {
+						if (!textPane.hasFocus()) {
+							textPane.requestFocusInWindow();
+						}
+						contextMenu.show(e.getComponent(), e.getX(), e.getY());
+					}
+				}
+
+			});
+
 			JScrollPane scrollPane = new JScrollPane(textPane);
 			scrollPane.setRowHeaderView(new DiagnosticMargin(textPane));
 			tabbedPane.addTab(title, scrollPane);
@@ -616,5 +830,4 @@ public class EditorFrame extends JFrame {
 			formatMenuItem.setEnabled(enabled);
 		}
 	}
-
 }
