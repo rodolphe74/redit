@@ -2,7 +2,7 @@
 
 Un editeur écrit en Java dont les caracteristiques principales :
   - Pilotage LSP (clang, pylsp)
-  - Mode Povray (jamais trouvé un editeur qui me satifisfasse pour povray, autant le faire soi même)
+  - Mode Povray (jamais trouvé un editeur qui me satisfasse pour povray, autant le faire soi même)
   - Indentation automatique
   - à suivre ...
 
