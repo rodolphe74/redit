@@ -24,6 +24,10 @@ public class EditorStateService {
 	private static final String KEY_LSP_ENABLED = "editor.lspEnabled";
 	private static final String KEY_EXPAND_TABS = "editor.expandTabs";
 
+	private static final String KEY_CLANGD_BINARY = "binary.clangd";
+	private static final String KEY_PYLSP_BINARY = "binary.pylsp";
+	private static final String KEY_POVRAY_BINARY = "binary.povray";
+
 	private static final int DEFAULT_WIDTH = 750;
 	private static final int DEFAULT_HEIGHT = 520;
 	private static final int DEFAULT_TAB_SIZE = 4;
@@ -57,10 +61,6 @@ public class EditorStateService {
 
 	public void save(EditorState state) {
 		try {
-			Path parent = stateFilePath.getParent();
-			if (parent != null) {
-				Files.createDirectories(parent);
-			}
 			props.setProperty(KEY_WIDTH, Integer.toString(state.width()));
 			props.setProperty(KEY_HEIGHT, Integer.toString(state.height()));
 			if (state.x() != null && state.y() != null) {
@@ -72,11 +72,45 @@ public class EditorStateService {
 			props.setProperty(KEY_LSP_ENABLED, Boolean.toString(state.lspEnabled()));
 			props.setProperty(KEY_EXPAND_TABS, Boolean.toString(state.expandTabs()));
 
-			try (OutputStream out = Files.newOutputStream(stateFilePath)) {
-				props.store(out, "Redit last session state");
-			}
+			storeProperties("Redit last session state");
 		} catch (IOException ex) {
 			LOGGER.warn("Impossible de sauvegarder l'état dans {}", stateFilePath, ex);
+		}
+	}
+
+	public ToolBinaries getToolBinaries() {
+		return new ToolBinaries(getTrimmedProperty(KEY_CLANGD_BINARY), getTrimmedProperty(KEY_PYLSP_BINARY),
+				getTrimmedProperty(KEY_POVRAY_BINARY));
+	}
+
+	public void saveToolBinaries(ToolBinaries binaries) throws IOException {
+		setOrRemoveProperty(KEY_CLANGD_BINARY, binaries != null ? binaries.clangd() : "");
+		setOrRemoveProperty(KEY_PYLSP_BINARY, binaries != null ? binaries.pylsp() : "");
+		setOrRemoveProperty(KEY_POVRAY_BINARY, binaries != null ? binaries.povray() : "");
+		storeProperties("Redit last session state");
+	}
+
+	private void storeProperties(String comment) throws IOException {
+		Path parent = stateFilePath.getParent();
+		if (parent != null) {
+			Files.createDirectories(parent);
+		}
+		try (OutputStream out = Files.newOutputStream(stateFilePath)) {
+			props.store(out, comment);
+		}
+	}
+
+	private String getTrimmedProperty(String key) {
+		String val = props.getProperty(key);
+		return val != null ? val.trim() : "";
+	}
+
+	private void setOrRemoveProperty(String key, String value) {
+		String cleaned = value != null ? value.trim() : "";
+		if (cleaned.isEmpty()) {
+			props.remove(key);
+		} else {
+			props.setProperty(key, cleaned);
 		}
 	}
 
@@ -99,13 +133,13 @@ public class EditorStateService {
 		}
 
 		boolean showSpecialChars = Boolean
-			.parseBoolean(props.getProperty(KEY_SHOW_SPECIAL_CHARS, Boolean.toString(DEFAULT_SHOW_SPECIAL_CHARS)));
+				.parseBoolean(props.getProperty(KEY_SHOW_SPECIAL_CHARS, Boolean.toString(DEFAULT_SHOW_SPECIAL_CHARS)));
 
 		boolean lspEnabled = Boolean
-			.parseBoolean(props.getProperty(KEY_LSP_ENABLED, Boolean.toString(DEFAULT_LSP_ENABLED)));
+				.parseBoolean(props.getProperty(KEY_LSP_ENABLED, Boolean.toString(DEFAULT_LSP_ENABLED)));
 
 		boolean expandTabs = Boolean
-			.parseBoolean(props.getProperty(KEY_EXPAND_TABS, Boolean.toString(DEFAULT_EXPAND_TABS)));
+				.parseBoolean(props.getProperty(KEY_EXPAND_TABS, Boolean.toString(DEFAULT_EXPAND_TABS)));
 
 		return new EditorState(width, height, x, y, tabSize, showSpecialChars, lspEnabled, expandTabs);
 	}
@@ -134,5 +168,8 @@ public class EditorStateService {
 
 	public record EditorState(int width, int height, Integer x, Integer y, int tabSize, boolean showSpecialChars,
 			boolean lspEnabled, boolean expandTabs) {
+	}
+
+	public record ToolBinaries(String clangd, String pylsp, String povray) {
 	}
 }

@@ -75,6 +75,7 @@ public class EditorFrame extends JFrame {
 	private Runnable onPovrayRenderRequested;
 	private Runnable onFormatRequested;
 	private JMenuItem formatMenuItem;
+	private JMenuItem settingsMenuItem;
 
 	private boolean adjustingTabs = false;
 
@@ -98,6 +99,9 @@ public class EditorFrame extends JFrame {
 	};
 	private Runnable onRedoRequested = () -> {
 	};
+	private Runnable onSettingsRequested = () -> {
+	};
+	
 
 	public EditorFrame() {
 		setTitle("Redit — Nouveau document");
@@ -318,6 +322,10 @@ public class EditorFrame extends JFrame {
 		editMenu.add(selectAllMenuItem);
 		editMenu.addSeparator();
 		editMenu.add(formatMenuItem);
+		settingsMenuItem = new JMenuItem("Configuration...");
+		settingsMenuItem.addActionListener(e -> onSettingsRequested.run());
+		editMenu.addSeparator();
+		editMenu.add(settingsMenuItem);
 
 		editMenu.addMenuListener(new MenuListener() {
 			@Override
@@ -791,6 +799,11 @@ public class EditorFrame extends JFrame {
 
 	public void setOnRedoRequested(Runnable onRedoRequested) {
 		this.onRedoRequested = onRedoRequested != null ? onRedoRequested : () -> {
+		};
+	}
+	
+	public void setOnSettingsRequested(Runnable onSettingsRequested) {
+		this.onSettingsRequested = onSettingsRequested != null ? onSettingsRequested : () -> {
 		};
 	}
 

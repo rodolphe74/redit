@@ -26,6 +26,7 @@ import rodoco.redit.completion.PovrayCompletionProvider;
 import rodoco.redit.lsp.LspController;
 import rodoco.redit.model.EditorTab;
 import rodoco.redit.service.DocumentFileService;
+import rodoco.redit.service.EditorStateService;
 import rodoco.redit.syntax.LanguageDefinition;
 import rodoco.redit.ui.CompletionPopup;
 import rodoco.redit.ui.DiagnosticMargin;
@@ -37,6 +38,7 @@ public class LspSessionManager {
 	private static final Logger LOGGER = LoggerFactory.getLogger(LspSessionManager.class);
 
 	private final DocumentFileService fileService;
+	private final EditorStateService stateService;
 	private final Supplier<EditorTab> activeTabSupplier;
 	private final BooleanSupplier lspEnabledSupplier;
 	private final Predicate<EditorTab> lspSupportedPredicate;
@@ -51,7 +53,15 @@ public class LspSessionManager {
 	public LspSessionManager(JFrame owner, DocumentFileService fileService, Supplier<EditorTab> activeTabSupplier,
 			BooleanSupplier lspEnabledSupplier, Predicate<EditorTab> lspSupportedPredicate,
 			Consumer<EditorTab> syncDocumentCallback) {
+		this(owner, fileService, null, activeTabSupplier, lspEnabledSupplier, lspSupportedPredicate,
+				syncDocumentCallback);
+	}
+
+	public LspSessionManager(JFrame owner, DocumentFileService fileService, EditorStateService stateService,
+			Supplier<EditorTab> activeTabSupplier, BooleanSupplier lspEnabledSupplier,
+			Predicate<EditorTab> lspSupportedPredicate, Consumer<EditorTab> syncDocumentCallback) {
 		this.fileService = fileService;
+		this.stateService = stateService;
 		this.activeTabSupplier = activeTabSupplier;
 		this.lspEnabledSupplier = lspEnabledSupplier;
 		this.lspSupportedPredicate = lspSupportedPredicate;
@@ -90,7 +100,8 @@ public class LspSessionManager {
 	public void attachAndStart(EditorTab tab, String content) throws Exception {
 		File activeLspFile = fileService.resolveActiveLspFile(tab.getFile(), tab.getVirtualFile());
 		File workDir = fileService.resolveWorkDir(tab.getFile());
-		LspController lspController = new LspController(activeLspFile, workDir, tab.getLanguage());
+		EditorStateService.ToolBinaries binaries = stateService != null ? stateService.getToolBinaries() : null;
+		LspController lspController = new LspController(activeLspFile, workDir, tab.getLanguage(), binaries);
 		tab.setLspController(lspController);
 
 		lspController.setDiagnosticsListener(params -> applyDiagnosticsToTab(tab, lspController, params));
@@ -99,8 +110,7 @@ public class LspSessionManager {
 
 	public void startForTab(EditorTab tab) {
 		try {
-			attachAndStart(tab, tab.getTextPane()
-				.getText());
+			attachAndStart(tab, tab.getTextPane().getText());
 		} catch (Exception ex) {
 			LOGGER.error("Impossible de démarrer le serveur LSP pour {}", tab.getTitle(), ex);
 		}
@@ -111,8 +121,7 @@ public class LspSessionManager {
 			return;
 		}
 		if (tab.getLspController() != null) {
-			tab.getLspController()
-				.stop();
+			tab.getLspController().stop();
 			tab.setLspController(null);
 		}
 		if (clearDiagnostics) {
@@ -140,8 +149,8 @@ public class LspSessionManager {
 			return;
 		}
 
-		LanguageDefinition.CompletionStrategy strategy = tab.getLanguage()
-			.getCompletionStrategy();
+		EditorStateService.ToolBinaries binaries = stateService != null ? stateService.getToolBinaries() : null;
+		LanguageDefinition.CompletionStrategy strategy = tab.getLanguage().resolveCompletionStrategy(binaries);
 
 		if (strategy instanceof LanguageDefinition.CompletionStrategy.LspServer) {
 			if (!lspSupportedPredicate.test(tab) || tab.getLspController() == null) {
@@ -150,19 +159,16 @@ public class LspSessionManager {
 			try {
 				SpecialCharsTextPane textPane = tab.getTextPane();
 				int caretPos = textPane.getCaretPosition();
-				Element root = textPane.getDocument()
-					.getDefaultRootElement();
+				Element root = textPane.getDocument().getDefaultRootElement();
 				int line = root.getElementIndex(caretPos);
-				int col = caretPos - root.getElement(line)
-					.getStartOffset();
+				int col = caretPos - root.getElement(line).getStartOffset();
 
-				tab.getLspController()
-					.requestCompletion(line, col)
-					.thenAccept(items -> SwingUtilities.invokeLater(() -> {
-						if (!insertingCompletion && activeTabSupplier.get() == tab) {
-							showCompletionPopup(tab, textPane, items);
-						}
-					}));
+				tab.getLspController().requestCompletion(line, col)
+						.thenAccept(items -> SwingUtilities.invokeLater(() -> {
+							if (!insertingCompletion && activeTabSupplier.get() == tab) {
+								showCompletionPopup(tab, textPane, items);
+							}
+						}));
 			} catch (Exception ex) {
 				LOGGER.error("Erreur lors du déclenchement de la complétion LSP", ex);
 			}
@@ -181,8 +187,7 @@ public class LspSessionManager {
 				}
 
 				Supplier<PovrayCompletionProvider> supplier = localProvider.factory();
-				List<CompletionItem> items = supplier.get()
-					.suggest(prefix);
+				List<CompletionItem> items = supplier.get().suggest(prefix);
 
 				SwingUtilities.invokeLater(() -> {
 					if (!insertingCompletion && activeTabSupplier.get() == tab) {
@@ -203,19 +208,16 @@ public class LspSessionManager {
 		try {
 			SpecialCharsTextPane textPane = tab.getTextPane();
 			int caretPos = textPane.getCaretPosition();
-			Element root = textPane.getDocument()
-				.getDefaultRootElement();
+			Element root = textPane.getDocument().getDefaultRootElement();
 			int line = root.getElementIndex(caretPos);
-			int col = caretPos - root.getElement(line)
-				.getStartOffset();
+			int col = caretPos - root.getElement(line).getStartOffset();
 
-			tab.getLspController()
-				.requestSignatureHelp(line, col)
-				.thenAccept(sigHelp -> SwingUtilities.invokeLater(() -> {
-					if (!insertingCompletion && activeTabSupplier.get() == tab) {
-						signaturePopup.showSignature(textPane, sigHelp);
-					}
-				}));
+			tab.getLspController().requestSignatureHelp(line, col)
+					.thenAccept(sigHelp -> SwingUtilities.invokeLater(() -> {
+						if (!insertingCompletion && activeTabSupplier.get() == tab) {
+							signaturePopup.showSignature(textPane, sigHelp);
+						}
+					}));
 		} catch (Exception ex) {
 			LOGGER.error("Erreur lors de la demande de signatureHelp", ex);
 		}
@@ -283,11 +285,9 @@ public class LspSessionManager {
 				: List.of();
 
 		if (LOGGER.isDebugEnabled()) {
-			List<String> summary = StreamSupport.stream(diags.spliterator(), false)
-				.map(d -> String.format("[%s L%d] %s", d.getSeverity(), d.getRange()
-					.getStart()
-					.getLine() + 1, d.getMessage()))
-				.toList();
+			List<String> summary = StreamSupport.stream(diags.spliterator(), false).map(d -> String
+					.format("[%s L%d] %s", d.getSeverity(), d.getRange().getStart().getLine() + 1, d.getMessage()))
+					.toList();
 			LOGGER.debug("Diagnostics ({}) : {}", summary.size(), summary);
 		}
 
@@ -302,7 +302,7 @@ public class LspSessionManager {
 
 	private DiagnosticMargin findDiagnosticMargin(EditorTab tab) {
 		return DiagnosticMargin
-			.findInScrollPane(SwingUtilities.getAncestorOfClass(JScrollPane.class, tab.getTextPane()));
+				.findInScrollPane(SwingUtilities.getAncestorOfClass(JScrollPane.class, tab.getTextPane()));
 	}
 
 	private void showCompletionPopup(EditorTab tab, SpecialCharsTextPane textPane, List<CompletionItem> items) {
@@ -324,8 +324,7 @@ public class LspSessionManager {
 		}
 
 		try {
-			int docLen = textPane.getDocument()
-				.getLength();
+			int docLen = textPane.getDocument().getLength();
 			int pos = Math.max(0, Math.min(textPane.getCaretPosition(), docLen));
 			Rectangle2D rect = textPane.modelToView2D(pos);
 			if (rect != null) {
@@ -338,7 +337,7 @@ public class LspSessionManager {
 
 	private String getCompletionPrefix(EditorTab tab, SpecialCharsTextPane textPane) {
 		if (tab != null && tab.getLanguage()
-			.getCompletionStrategy() instanceof LanguageDefinition.CompletionStrategy.LocalProvider) {
+				.getCompletionStrategy() instanceof LanguageDefinition.CompletionStrategy.LocalProvider) {
 			String linePrefix = getCurrentLinePrefix(textPane);
 			if (isIncludeLinePrefix(linePrefix)) {
 				return "";
@@ -354,8 +353,7 @@ public class LspSessionManager {
 			int caretPos = Math.max(0, Math.min(textPane.getCaretPosition(), doc.getLength()));
 			Element root = doc.getDefaultRootElement();
 			int line = Math.max(0, Math.min(root.getElementIndex(caretPos), root.getElementCount() - 1));
-			int lineStart = root.getElement(line)
-				.getStartOffset();
+			int lineStart = root.getElement(line).getStartOffset();
 			int safeStart = Math.max(0, Math.min(lineStart, caretPos));
 			return doc.getText(safeStart, caretPos - safeStart);
 		} catch (BadLocationException ex) {
@@ -369,8 +367,7 @@ public class LspSessionManager {
 			int caretPos = Math.max(0, Math.min(textPane.getCaretPosition(), doc.getLength()));
 			Element root = doc.getDefaultRootElement();
 			int line = Math.max(0, Math.min(root.getElementIndex(caretPos), root.getElementCount() - 1));
-			int lineStart = root.getElement(line)
-				.getStartOffset();
+			int lineStart = root.getElement(line).getStartOffset();
 			int safeStart = Math.max(0, Math.min(lineStart, caretPos));
 
 			String linePrefix = doc.getText(safeStart, caretPos - safeStart);
@@ -453,10 +450,7 @@ public class LspSessionManager {
 			return true;
 		}
 		try {
-			return URI.create(receivedUri)
-				.normalize()
-				.equals(URI.create(expectedUri)
-					.normalize());
+			return URI.create(receivedUri).normalize().equals(URI.create(expectedUri).normalize());
 		} catch (IllegalArgumentException ex) {
 			return receivedUri.equalsIgnoreCase(expectedUri);
 		}

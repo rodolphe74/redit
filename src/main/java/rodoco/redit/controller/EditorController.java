@@ -43,10 +43,12 @@ import rodoco.redit.service.CodeFormattingService;
 import rodoco.redit.service.CodeLexerIndentationService;
 import rodoco.redit.service.DocumentFileService;
 import rodoco.redit.service.EditorStateService;
+import rodoco.redit.service.EditorStateService.ToolBinaries;
 import rodoco.redit.service.JFlexSyntaxHighlightingService;
 import rodoco.redit.syntax.LanguageDefinition;
 import rodoco.redit.syntax.LanguageDefinition.CompletionStrategy;
 import rodoco.redit.ui.EditorFrame;
+import rodoco.redit.ui.SettingsDialog;
 import rodoco.redit.ui.SpecialCharsTextPane;
 
 public class EditorController {
@@ -84,7 +86,7 @@ public class EditorController {
 		this.lspEnabled = initialState.lspEnabled();
 
 		this.statusBarUpdater = new StatusBarUpdater(frame);
-		this.lspManager = new LspSessionManager(frame, fileService, this::getActiveTab, () -> lspEnabled,
+		this.lspManager = new LspSessionManager(frame, fileService, stateService, this::getActiveTab, () -> lspEnabled,
 				this::isLspSupported, this::syncTabDocument);
 		this.undoRedoController = new UndoRedoController(frame, syntaxService, this::getActiveTab, this::setTabDirty,
 				this::syncTabDocument, statusBarUpdater::update, lspManager::hidePopups);
@@ -128,6 +130,7 @@ public class EditorController {
 		frame.setOnPovrayRenderRequested(this::launchPovrayRender);
 		frame.setOnPovraySnippetRequested(this::insertPovraySnippet);
 		frame.setOnFormatRequested(this::formatActiveTab);
+		frame.setOnSettingsRequested(this::openSettingsDialog);
 
 		frame.addWindowFocusListener(new WindowFocusListener() {
 			@Override
@@ -157,6 +160,29 @@ public class EditorController {
 				System.exit(0);
 			}
 		});
+	}
+
+	private void openSettingsDialog() {
+		lspManager.hidePopups();
+		SettingsDialog dialog = new SettingsDialog(frame, stateService);
+		dialog.setVisible(true);
+		if (dialog.isSaved()) {
+			applyUpdatedToolBinaries();
+		}
+	}
+
+	private void applyUpdatedToolBinaries() {
+		if (!lspEnabled) {
+			return;
+		}
+		for (EditorTab tab : tabs) {
+			if (tab.getLspController() != null) {
+				lspManager.stopForTab(tab, true);
+			}
+			if (usesExternalLsp(tab)) {
+				lspManager.startForTab(tab);
+			}
+		}
 	}
 
 	public void openNewTab(File file, String content) {
@@ -192,8 +218,7 @@ public class EditorController {
 
 			highlightTab(tab);
 
-			if (lspEnabled && !tab.getDiagnostics()
-				.isEmpty()) {
+			if (lspEnabled && !tab.getDiagnostics().isEmpty()) {
 				lspManager.refreshMarginDiagnostics(tab);
 			}
 
@@ -242,8 +267,7 @@ public class EditorController {
 			public void replace(FilterBypass fb, int offset, int length, String text, AttributeSet attrs)
 					throws BadLocationException {
 				int caretBefore = textPane.getCaretPosition();
-				String deleted = (length > 0) ? fb.getDocument()
-					.getText(offset, length) : "";
+				String deleted = (length > 0) ? fb.getDocument().getText(offset, length) : "";
 				String inserted = (text != null) ? text : "";
 
 				super.replace(fb, offset, length, text, attrs);
@@ -260,8 +284,7 @@ public class EditorController {
 					return;
 				}
 				int caretBefore = textPane.getCaretPosition();
-				String deleted = fb.getDocument()
-					.getText(offset, length);
+				String deleted = fb.getDocument().getText(offset, length);
 
 				super.remove(fb, offset, length);
 
@@ -285,17 +308,13 @@ public class EditorController {
 			return;
 		}
 
-		if (active.getFile() != null && active.getFile()
-			.isFile() && !active.isDirty()) {
+		if (active.getFile() != null && active.getFile().isFile() && !active.isDirty()) {
 			try {
-				byte[] bytes = Files.readAllBytes(active.getFile()
-					.toPath());
+				byte[] bytes = Files.readAllBytes(active.getFile().toPath());
 				String reloaded = new String(bytes, newCharset);
 				active.setCharset(newCharset);
-				active.getTextPane()
-					.setText(reloaded);
-				active.getTextPane()
-					.setCaretPosition(0);
+				active.getTextPane().setText(reloaded);
+				active.getTextPane().setCaretPosition(0);
 				undoRedoController.clearHistory(active);
 				setTabDirty(active, false);
 				highlightTab(active);
@@ -349,10 +368,15 @@ public class EditorController {
 	}
 
 	private String getLspCommand(LanguageDefinition lang) {
-		if (lang != null && lang.getCompletionStrategy() instanceof CompletionStrategy.LspServer lsp) {
+		if (lang == null) {
+			return null;
+		}
+		ToolBinaries binaries = stateService.getToolBinaries();
+		CompletionStrategy strategy = lang.resolveCompletionStrategy(binaries);
+		if (strategy instanceof CompletionStrategy.LspServer lsp) {
 			return lsp.command();
 		}
-		return null;
+		return lang.resolveLspCommand(binaries);
 	}
 
 	public void formatActiveTab() {
@@ -424,6 +448,10 @@ public class EditorController {
 		}
 	}
 
+	private String resolvePovrayBinary() {
+		return LanguageDefinition.resolvePovrayCommand(stateService.getToolBinaries());
+	}
+
 	private void launchPovrayRender() {
 		EditorTab active = getActiveTab();
 		if (active == null || active.getLanguage() != LanguageDefinition.POVRAY) {
@@ -443,8 +471,7 @@ public class EditorController {
 				if (targetFile == null) {
 					targetFile = fileService.createVirtualFile();
 				}
-				Files.writeString(targetFile.toPath(), active.getTextPane()
-					.getText(), active.getCharset());
+				Files.writeString(targetFile.toPath(), active.getTextPane().getText(), active.getCharset());
 			}
 		} catch (Exception ex) {
 			LOGGER.error("Erreur préparation fichier POV-Ray pour le rendu", ex);
@@ -453,10 +480,12 @@ public class EditorController {
 		}
 
 		File sceneFile = targetFile;
-		File workDir = (sceneFile.getParentFile() != null && sceneFile.getParentFile()
-			.isDirectory()) ? sceneFile.getParentFile() : fileService.resolveWorkDir(active.getFile());
+		File workDir = (sceneFile.getParentFile() != null && sceneFile.getParentFile().isDirectory())
+				? sceneFile.getParentFile()
+				: fileService.resolveWorkDir(active.getFile());
 
-		List<String> command = List.of("povray", sceneFile.getAbsolutePath());
+		String povrayBinary = resolvePovrayBinary();
+		List<String> command = List.of(povrayBinary, sceneFile.getAbsolutePath());
 
 		new Thread(() -> {
 			try {
@@ -483,7 +512,7 @@ public class EditorController {
 					}
 				});
 			} catch (Exception ex) {
-				LOGGER.error("Erreur lors du lancement du rendu POV-Ray", ex);
+				LOGGER.error("Erreur lors du lancement du rendu POV-Ray ({})", povrayBinary, ex);
 				SwingUtilities.invokeLater(
 						() -> showError("Échec du lancement de POV-Ray : " + ex.getMessage(), "Rendu POV-Ray"));
 			}
@@ -509,8 +538,7 @@ public class EditorController {
 			EditorTab active = getActiveTab();
 			if (active != null) {
 				refreshTabUi(active);
-				active.getTextPane()
-					.requestFocusInWindow();
+				active.getTextPane().requestFocusInWindow();
 			}
 		}
 	}
@@ -521,8 +549,7 @@ public class EditorController {
 			EditorTab active = tabs.get(index);
 			refreshTabUi(active);
 			lspManager.refreshMarginDiagnostics(active);
-			SwingUtilities.invokeLater(() -> active.getTextPane()
-				.requestFocusInWindow());
+			SwingUtilities.invokeLater(() -> active.getTextPane().requestFocusInWindow());
 		} else {
 			undoRedoController.updateState(null);
 		}
@@ -530,8 +557,8 @@ public class EditorController {
 
 	private void openFileDialog() {
 		EditorTab active = getActiveTab();
-		File startDir = (active != null && active.getFile() != null) ? active.getFile()
-			.getParentFile() : new File(System.getProperty("user.dir"));
+		File startDir = (active != null && active.getFile() != null) ? active.getFile().getParentFile()
+				: new File(System.getProperty("user.dir"));
 
 		JFileChooser chooser = new JFileChooser(startDir);
 		if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) {
@@ -540,10 +567,8 @@ public class EditorController {
 
 		File chosen = chooser.getSelectedFile();
 		for (int i = 0; i < tabs.size(); i++) {
-			File existing = tabs.get(i)
-				.getFile();
-			if (existing != null && existing.getAbsoluteFile()
-				.equals(chosen.getAbsoluteFile())) {
+			File existing = tabs.get(i).getFile();
+			if (existing != null && existing.getAbsoluteFile().equals(chosen.getAbsoluteFile())) {
 				frame.setSelectedTabIndex(i);
 				return;
 			}
@@ -583,8 +608,7 @@ public class EditorController {
 		try {
 			LOGGER.debug("Charset onglet à la sauvegarde : {}", tab.getCharset());
 
-			String content = tab.getTextPane()
-				.getText();
+			String content = tab.getTextPane().getText();
 			Files.writeString(target.toPath(), content, tab.getCharset());
 			tab.setFile(target);
 			setTabDirty(tab, false);
@@ -601,8 +625,7 @@ public class EditorController {
 				if (tab.getLspController() == null) {
 					lspManager.startForTab(tab);
 				} else if (isFirstSave) {
-					tab.getLspController()
-						.switchDocument(target, content);
+					tab.getLspController().switchDocument(target, content);
 				}
 			} else if (tab.getLspController() != null) {
 				lspManager.hidePopups();
@@ -636,8 +659,7 @@ public class EditorController {
 	private void toggleSpecialCharsForAllTabs(boolean selected) {
 		this.currentShowSpecialChars = selected;
 		for (EditorTab tab : tabs) {
-			tab.getTextPane()
-				.setShowSpecialChars(selected);
+			tab.getTextPane().setShowSpecialChars(selected);
 		}
 	}
 
@@ -665,9 +687,7 @@ public class EditorController {
 
 	private void syncTabDocument(EditorTab tab) {
 		if (usesExternalLsp(tab) && tab.getLspController() != null) {
-			tab.getLspController()
-				.updateDocument(tab.getTextPane()
-					.getText());
+			tab.getLspController().updateDocument(tab.getTextPane().getText());
 		}
 	}
 
@@ -682,49 +702,43 @@ public class EditorController {
 			}
 		});
 
-		textPane.getDocument()
-			.addDocumentListener(new DocumentListener() {
-				@Override
-				public void insertUpdate(DocumentEvent e) {
-					onDocumentModified(tab, textPane, true);
-				}
+		textPane.getDocument().addDocumentListener(new DocumentListener() {
+			@Override
+			public void insertUpdate(DocumentEvent e) {
+				onDocumentModified(tab, textPane, true);
+			}
 
-				@Override
-				public void removeUpdate(DocumentEvent e) {
-					onDocumentModified(tab, textPane, false);
-				}
+			@Override
+			public void removeUpdate(DocumentEvent e) {
+				onDocumentModified(tab, textPane, false);
+			}
 
-				@Override
-				public void changedUpdate(DocumentEvent e) {
-				}
-			});
+			@Override
+			public void changedUpdate(DocumentEvent e) {
+			}
+		});
 
-//		bindKeyAction(textPane, "control Z", "redit-undo", undoRedoController::undoActiveTab);
-//		bindKeyAction(textPane, "control Y", "redit-redo", undoRedoController::redoActiveTab);
 		bindKeyAction(textPane, "control SPACE", "lsp-complete", () -> lspManager.triggerCompletion(tab));
 
-		bindKeyAction(textPane, EditorFrame.menuShortcut(KeyEvent.VK_Z), "redit-undo", undoRedoController::undoActiveTab);
-		bindKeyAction(textPane, EditorFrame.menuShortcut(KeyEvent.VK_Y), "redit-redo", undoRedoController::redoActiveTab);
-//		bindKeyAction(textPane, EditorFrame.menuShortcut(KeyEvent.VK_SPACE), "lsp-complete", () -> lspManager.triggerCompletion(tab));
-		
-		
-		textPane.getInputMap(JComponent.WHEN_FOCUSED)
-			.put(KeyStroke.getKeyStroke("TAB"), "indent-right");
-		textPane.getActionMap()
-			.put("indent-right", new AbstractAction() {
-				@Override
-				public void actionPerformed(ActionEvent e) {
-					if (completionPopup.isShowing()) {
-						completionPopup.confirmSelection();
-					} else {
-						triggerIndentation(tab, true);
-					}
+		bindKeyAction(textPane, EditorFrame.menuShortcut(KeyEvent.VK_Z), "redit-undo",
+				undoRedoController::undoActiveTab);
+		bindKeyAction(textPane, EditorFrame.menuShortcut(KeyEvent.VK_Y), "redit-redo",
+				undoRedoController::redoActiveTab);
+
+		textPane.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("TAB"), "indent-right");
+		textPane.getActionMap().put("indent-right", new AbstractAction() {
+			@Override
+			public void actionPerformed(ActionEvent e) {
+				if (completionPopup.isShowing()) {
+					completionPopup.confirmSelection();
+				} else {
+					triggerIndentation(tab, true);
 				}
-			});
+			}
+		});
 
 		bindKeyAction(textPane, "shift TAB", "indent-left", () -> triggerIndentation(tab, false));
 
-		
 		textPane.addKeyListener(new KeyAdapter() {
 			@Override
 			public void keyPressed(KeyEvent e) {
@@ -767,27 +781,23 @@ public class EditorController {
 	}
 
 	private void bindKeyAction(JComponent target, String keyStroke, String actionName, Runnable action) {
-		target.getInputMap(JComponent.WHEN_FOCUSED)
-			.put(KeyStroke.getKeyStroke(keyStroke), actionName);
-		target.getActionMap()
-			.put(actionName, new AbstractAction() {
-				@Override
-				public void actionPerformed(ActionEvent e) {
-					action.run();
-				}
-			});
+		target.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(keyStroke), actionName);
+		target.getActionMap().put(actionName, new AbstractAction() {
+			@Override
+			public void actionPerformed(ActionEvent e) {
+				action.run();
+			}
+		});
 	}
-	
+
 	private void bindKeyAction(JComponent target, KeyStroke keyStroke, String actionName, Runnable action) {
-		target.getInputMap(JComponent.WHEN_FOCUSED)
-			.put(keyStroke, actionName);
-		target.getActionMap()
-			.put(actionName, new AbstractAction() {
-				@Override
-				public void actionPerformed(ActionEvent e) {
-					action.run();
-				}
-			});
+		target.getInputMap(JComponent.WHEN_FOCUSED).put(keyStroke, actionName);
+		target.getActionMap().put(actionName, new AbstractAction() {
+			@Override
+			public void actionPerformed(ActionEvent e) {
+				action.run();
+			}
+		});
 	}
 
 	private void onDocumentModified(EditorTab tab, SpecialCharsTextPane textPane, boolean inserted) {
@@ -810,17 +820,15 @@ public class EditorController {
 	}
 
 	private void scheduleSyntaxHighlight(EditorTab tab) {
-		Timer existing = (Timer) tab.getTextPane()
-			.getClientProperty("syntaxTimer");
+		Timer existing = (Timer) tab.getTextPane().getClientProperty("syntaxTimer");
 		if (existing != null) {
 			existing.restart();
 			return;
 		}
-		Timer timer = new Timer(50, e -> syntaxService.highlight(tab.getTextPane()
-			.getStyledDocument(), tab.getLanguage()));
+		Timer timer = new Timer(50,
+				e -> syntaxService.highlight(tab.getTextPane().getStyledDocument(), tab.getLanguage()));
 		timer.setRepeats(false);
-		tab.getTextPane()
-			.putClientProperty("syntaxTimer", timer);
+		tab.getTextPane().putClientProperty("syntaxTimer", timer);
 		timer.start();
 	}
 
@@ -828,8 +836,7 @@ public class EditorController {
 		SpecialCharsTextPane textPane = tab.getTextPane();
 		if (indentRight && !expandTabs && textPane.getSelectionStart() == textPane.getSelectionEnd()) {
 			try {
-				textPane.getDocument()
-					.insertString(textPane.getCaretPosition(), "\t", null);
+				textPane.getDocument().insertString(textPane.getCaretPosition(), "\t", null);
 				syncTabDocument(tab);
 			} catch (BadLocationException ex) {
 				LOGGER.error("Erreur insertion tabulation", ex);
@@ -842,24 +849,8 @@ public class EditorController {
 	}
 
 	private void highlightTab(EditorTab tab) {
-		syntaxService.highlight(tab.getTextPane()
-			.getStyledDocument(), tab.getLanguage());
+		syntaxService.highlight(tab.getTextPane().getStyledDocument(), tab.getLanguage());
 	}
-
-//	private void refreshTabUi(EditorTab tab) {
-//		if (tab == null) {
-//			updateLspToggleAvailability(null);
-//			frame.setPovrayMenuEnabled(false);
-//			undoRedoController.updateState(null);
-//			statusBarUpdater.update(null);
-//			return;
-//		}
-//		updateWindowTitle(tab);
-//		updateLspToggleAvailability(tab);
-//		frame.setPovrayMenuEnabled(tab.getLanguage() == LanguageDefinition.POVRAY);
-//		undoRedoController.updateState(tab);
-//		statusBarUpdater.update(tab);
-//	}
 
 	private void refreshTabUi(EditorTab tab) {
 		if (tab == null) {
@@ -877,7 +868,7 @@ public class EditorController {
 		undoRedoController.updateState(tab);
 		statusBarUpdater.update(tab);
 	}
-	
+
 	private void refreshTabTitle(EditorTab tab) {
 		int idx = tabs.indexOf(tab);
 		if (idx >= 0) {
@@ -906,13 +897,15 @@ public class EditorController {
 	}
 
 	private boolean isLspSupported(EditorTab tab) {
-		return tab != null && tab.getLanguage()
-			.isLspSupported();
+		return tab != null && tab.getLanguage().isLspSupported();
 	}
 
 	private boolean usesExternalLsp(EditorTab tab) {
-		return lspEnabled && isLspSupported(tab) && tab.getLanguage()
-			.getCompletionStrategy() instanceof CompletionStrategy.LspServer;
+		if (!lspEnabled || !isLspSupported(tab)) {
+			return false;
+		}
+		CompletionStrategy strategy = tab.getLanguage().resolveCompletionStrategy(stateService.getToolBinaries());
+		return strategy instanceof CompletionStrategy.LspServer;
 	}
 
 	private void updateLspToggleAvailability(EditorTab activeTab) {

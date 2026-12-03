@@ -32,7 +32,9 @@ import org.eclipse.lsp4j.services.LanguageServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import rodoco.redit.service.EditorStateService.ToolBinaries;
 import rodoco.redit.syntax.LanguageDefinition;
+import rodoco.redit.syntax.LanguageDefinition.CompletionStrategy;
 
 public class LspController {
 
@@ -45,22 +47,28 @@ public class LspController {
 	private File currentFile;
 	private File workDir;
 	private LanguageDefinition language;
+	private ToolBinaries toolBinaries;
 	private ClangdLanguageClient client;
 	private Consumer<PublishDiagnosticsParams> diagnosticsListener;
 
 	public LspController(File initialFile) {
-		this(initialFile, new File("C:/Users/rodoc/HOME/develop/eclipse-workspace/redit"), null);
+		this(initialFile, new File("C:/Users/rodoc/HOME/develop/eclipse-workspace/redit"), null, null);
 	}
 
 	public LspController(File initialFile, File workDir) {
-		this(initialFile, workDir, null);
+		this(initialFile, workDir, null, null);
 	}
 
 	public LspController(File initialFile, File workDir, LanguageDefinition language) {
+		this(initialFile, workDir, language, null);
+	}
+
+	public LspController(File initialFile, File workDir, LanguageDefinition language, ToolBinaries toolBinaries) {
 		this.currentFile = initialFile;
 		this.workDir = (workDir != null && workDir.isDirectory()) ? workDir
 				: new File("C:/Users/rodoc/HOME/develop/eclipse-workspace/redit");
 		this.language = language;
+		this.toolBinaries = toolBinaries;
 	}
 
 	public LanguageDefinition getLanguage() {
@@ -69,8 +77,7 @@ public class LspController {
 
 	public void start(String initialContent) throws IOException {
 		if (this.currentFile != null && this.documentUri == null) {
-			this.documentUri = this.currentFile.toURI()
-				.toString();
+			this.documentUri = this.currentFile.toURI().toString();
 		}
 
 		List<String> command = resolveServerCommand(currentFile);
@@ -91,39 +98,30 @@ public class LspController {
 			}
 		}).start();
 
-		// 2. Connecter LSP4J aux flux stdin/stdout du processus
 		this.client = new ClangdLanguageClient();
 		if (this.diagnosticsListener != null) {
 			this.client.setOnDiagnostics(this.diagnosticsListener);
 		}
 
 		Launcher<LanguageServer> launcher = new Launcher.Builder<LanguageServer>().setLocalService(client)
-			.setRemoteInterface(LanguageServer.class)
-			.setInput(serverProcess.getInputStream())
-			.setOutput(serverProcess.getOutputStream())
-			.traceMessages(new PrintWriter(new LspLogger()))
-			.create();
+				.setRemoteInterface(LanguageServer.class).setInput(serverProcess.getInputStream())
+				.setOutput(serverProcess.getOutputStream()).traceMessages(new PrintWriter(new LspLogger())).create();
 
 		server = launcher.getRemoteProxy();
-		launcher.startListening(); // Démarre le thread d'écoute JSON-RPC
+		launcher.startListening();
 
-		// 3. Handshake LSP : Initialize
 		InitializeParams initParams = new InitializeParams();
-		initParams.setProcessId((int) ProcessHandle.current()
-			.pid());
+		initParams.setProcessId((int) ProcessHandle.current().pid());
 		ClientCapabilities capabilities = new ClientCapabilities();
 		initParams.setCapabilities(capabilities);
 
-		server.initialize(initParams)
-			.thenAccept(res -> {
-				// 4. Confirmer l'initialisation
-				server.initialized(new InitializedParams());
+		server.initialize(initParams).thenAccept(res -> {
+			server.initialized(new InitializedParams());
 
-				String languageId = detectLanguageId(currentFile);
-				TextDocumentItem doc = new TextDocumentItem(documentUri, languageId, documentVersion, initialContent);
-				server.getTextDocumentService()
-					.didOpen(new DidOpenTextDocumentParams(doc));
-			});
+			String languageId = detectLanguageId(currentFile);
+			TextDocumentItem doc = new TextDocumentItem(documentUri, languageId, documentVersion, initialContent);
+			server.getTextDocumentService().didOpen(new DidOpenTextDocumentParams(doc));
+		});
 	}
 
 	public synchronized void switchDocument(File file, String content) {
@@ -134,19 +132,16 @@ public class LspController {
 		if (documentUri != null) {
 			DidCloseTextDocumentParams closeParams = new DidCloseTextDocumentParams(
 					new TextDocumentIdentifier(documentUri));
-			server.getTextDocumentService()
-				.didClose(closeParams);
+			server.getTextDocumentService().didClose(closeParams);
 		}
 
 		this.currentFile = file;
-		this.documentUri = file.toURI()
-			.toString();
+		this.documentUri = file.toURI().toString();
 		this.documentVersion = 1;
 
 		TextDocumentItem doc = new TextDocumentItem(this.documentUri, detectLanguageId(file), this.documentVersion,
 				content);
-		server.getTextDocumentService()
-			.didOpen(new DidOpenTextDocumentParams(doc));
+		server.getTextDocumentService().didOpen(new DidOpenTextDocumentParams(doc));
 	}
 
 	private LanguageDefinition resolveEffectiveLanguage(File file) {
@@ -162,9 +157,13 @@ public class LspController {
 
 	private List<String> resolveServerCommand(File file) {
 		LanguageDefinition lang = resolveEffectiveLanguage(file);
-		if (lang.getCompletionStrategy() instanceof LanguageDefinition.CompletionStrategy.LspServer lsp) {
-			String command = lsp.command();
-			return List.of(command);
+		CompletionStrategy strategy = lang.resolveCompletionStrategy(toolBinaries);
+		if (strategy instanceof CompletionStrategy.LspServer lsp) {
+			return List.of(lsp.command());
+		}
+		String resolved = lang.resolveLspCommand(toolBinaries);
+		if (resolved != null && !resolved.isBlank()) {
+			return List.of(resolved);
 		}
 		return List.of("clangd");
 	}
@@ -173,8 +172,7 @@ public class LspController {
 		if (command == null || command.isEmpty()) {
 			return "CLANGD";
 		}
-		String exe = command.get(0)
-			.toLowerCase(Locale.ROOT);
+		String exe = command.get(0).toLowerCase(Locale.ROOT);
 		if (exe.contains("pylsp")) {
 			return "PYLSP";
 		}
@@ -194,10 +192,9 @@ public class LspController {
 			return;
 		documentVersion++;
 		VersionedTextDocumentIdentifier id = new VersionedTextDocumentIdentifier(documentUri, documentVersion);
-		// Envoi du texte complet (TextDocumentSyncKind.Full) pour rester simple
 		TextDocumentContentChangeEvent change = new TextDocumentContentChangeEvent(fullText);
 		server.getTextDocumentService()
-			.didChange(new DidChangeTextDocumentParams(id, Collections.singletonList(change)));
+				.didChange(new DidChangeTextDocumentParams(id, Collections.singletonList(change)));
 	}
 
 	public String getDocumentUri() {
@@ -219,17 +216,14 @@ public class LspController {
 		params.setTextDocument(new TextDocumentIdentifier(documentUri));
 		params.setPosition(new Position(line, character));
 
-		return server.getTextDocumentService()
-			.completion(params)
-			.thenApply(either -> {
-				if (either.isLeft()) {
-					return either.getLeft();
-				} else if (either.isRight()) {
-					return either.getRight()
-						.getItems();
-				}
-				return Collections.emptyList();
-			});
+		return server.getTextDocumentService().completion(params).thenApply(either -> {
+			if (either.isLeft()) {
+				return either.getLeft();
+			} else if (either.isRight()) {
+				return either.getRight().getItems();
+			}
+			return Collections.emptyList();
+		});
 	}
 
 	public void stop() {
@@ -251,7 +245,6 @@ public class LspController {
 		params.setTextDocument(new TextDocumentIdentifier(documentUri));
 		params.setPosition(new Position(line, character));
 
-		return server.getTextDocumentService()
-			.signatureHelp(params);
+		return server.getTextDocumentService().signatureHelp(params);
 	}
 }

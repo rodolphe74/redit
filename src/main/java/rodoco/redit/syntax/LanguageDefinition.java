@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 import rodoco.redit.completion.PovrayCompletionProvider;
+import rodoco.redit.service.EditorStateService.ToolBinaries;
 import rodoco.redit.syntax.generated.CmakeLexer;
 import rodoco.redit.syntax.generated.CppLexer;
 import rodoco.redit.syntax.generated.JsonLexer;
@@ -95,6 +96,40 @@ public enum LanguageDefinition {
 		return completionStrategy;
 	}
 
+	public CompletionStrategy resolveCompletionStrategy(ToolBinaries binaries) {
+		if (completionStrategy instanceof CompletionStrategy.LspServer lsp) {
+			String resolved = resolveLspCommand(binaries);
+			if (resolved != null && !resolved.equals(lsp.command())) {
+				return CompletionStrategy.lsp(resolved);
+			}
+		}
+		return completionStrategy;
+	}
+
+	public String resolveLspCommand(ToolBinaries binaries) {
+		if (!(completionStrategy instanceof CompletionStrategy.LspServer lsp)) {
+			return null;
+		}
+		if (binaries != null) {
+			String configured = switch (this) {
+			case C, CPP -> binaries.clangd();
+			case PYTHON -> binaries.pylsp();
+			default -> "";
+			};
+			if (configured != null && !configured.isBlank()) {
+				return configured.trim();
+			}
+		}
+		return lsp.command();
+	}
+
+	public static String resolvePovrayCommand(ToolBinaries binaries) {
+		if (binaries != null && binaries.povray() != null && !binaries.povray().isBlank()) {
+			return binaries.povray().trim();
+		}
+		return "povray";
+	}
+
 	public boolean hasSyntaxHighlighting() {
 		return lexerFactory != null;
 	}
@@ -111,8 +146,7 @@ public enum LanguageDefinition {
 		if (id == null || id.isBlank()) {
 			return PLAINTEXT;
 		}
-		String normalized = id.trim()
-			.toLowerCase(Locale.ROOT);
+		String normalized = id.trim().toLowerCase(Locale.ROOT);
 		if ("c++".equals(normalized)) {
 			return CPP;
 		}
@@ -131,8 +165,7 @@ public enum LanguageDefinition {
 		if (file == null) {
 			return PLAINTEXT;
 		}
-		String name = file.getName()
-			.toLowerCase(Locale.ROOT);
+		String name = file.getName().toLowerCase(Locale.ROOT);
 		if ("cmakelists.txt".equals(name)) {
 			return CMAKE;
 		}
