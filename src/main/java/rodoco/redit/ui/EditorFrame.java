@@ -5,8 +5,11 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Insets;
+import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.nio.charset.Charset;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -39,6 +42,7 @@ import rodoco.redit.syntax.LanguageDefinition;
 public class EditorFrame extends JFrame {
 
 	private static final long serialVersionUID = 1L;
+	private static final boolean MAC_OS = System.getProperty("os.name", "").toLowerCase().contains("mac");
 
 	private final JTabbedPane tabbedPane;
 	private final StatusBar statusBar;
@@ -95,7 +99,7 @@ public class EditorFrame extends JFrame {
 		});
 
 		JButton addTabButton = new JButton("+");
-		addTabButton.setToolTipText("Nouvel onglet (Ctrl+N)");
+		addTabButton.setToolTipText("Nouvel onglet (" + formatShortcutLabel(KeyEvent.VK_N, false, false) + ")");
 		addTabButton.setFocusable(false);
 		addTabButton.setMargin(new Insets(1, 7, 1, 7));
 		addTabButton.addActionListener(e -> onNewTabRequested.run());
@@ -110,33 +114,40 @@ public class EditorFrame extends JFrame {
 	}
 
 	private void initMenuAndToolbar() {
+		KeyStroke newStroke = menuShortcut(KeyEvent.VK_N);
 		Action newAction = new AbstractAction("Nouvel onglet") {
 			@Override
 			public void actionPerformed(ActionEvent e) {
 				onNewTabRequested.run();
 			}
 		};
-		newAction.putValue(Action.ACCELERATOR_KEY, KeyStroke.getKeyStroke("control N"));
-		newAction.putValue(Action.SHORT_DESCRIPTION, "Nouvel onglet (Ctrl+N)");
+		newAction.putValue(Action.ACCELERATOR_KEY, newStroke);
+		newAction.putValue(Action.SHORT_DESCRIPTION,
+				"Nouvel onglet (" + formatShortcutLabel(KeyEvent.VK_N, false, false) + ")");
 
+		KeyStroke openStroke = menuShortcut(KeyEvent.VK_O);
 		Action openAction = new AbstractAction("Ouvrir") {
 			@Override
 			public void actionPerformed(ActionEvent e) {
 				onOpenRequested.run();
 			}
 		};
-		openAction.putValue(Action.ACCELERATOR_KEY, KeyStroke.getKeyStroke("control O"));
-		openAction.putValue(Action.SHORT_DESCRIPTION, "Ouvrir un fichier (Ctrl+O)");
+		openAction.putValue(Action.ACCELERATOR_KEY, openStroke);
+		openAction.putValue(Action.SHORT_DESCRIPTION,
+				"Ouvrir un fichier (" + formatShortcutLabel(KeyEvent.VK_O, false, false) + ")");
 
+		KeyStroke saveStroke = menuShortcut(KeyEvent.VK_S);
 		Action saveAction = new AbstractAction("Sauvegarder") {
 			@Override
 			public void actionPerformed(ActionEvent e) {
 				onSaveRequested.run();
 			}
 		};
-		saveAction.putValue(Action.ACCELERATOR_KEY, KeyStroke.getKeyStroke("control S"));
-		saveAction.putValue(Action.SHORT_DESCRIPTION, "Sauvegarder (Ctrl+S)");
+		saveAction.putValue(Action.ACCELERATOR_KEY, saveStroke);
+		saveAction.putValue(Action.SHORT_DESCRIPTION,
+				"Sauvegarder (" + formatShortcutLabel(KeyEvent.VK_S, false, false) + ")");
 
+		KeyStroke closeTabStroke = menuShortcut(KeyEvent.VK_W);
 		Action closeTabAction = new AbstractAction("Fermer l'onglet") {
 			@Override
 			public void actionPerformed(ActionEvent e) {
@@ -146,15 +157,16 @@ public class EditorFrame extends JFrame {
 				}
 			}
 		};
-		closeTabAction.putValue(Action.ACCELERATOR_KEY, KeyStroke.getKeyStroke("control W"));
-		closeTabAction.putValue(Action.SHORT_DESCRIPTION, "Fermer l'onglet actif (Ctrl+W)");
+		closeTabAction.putValue(Action.ACCELERATOR_KEY, closeTabStroke);
+		closeTabAction.putValue(Action.SHORT_DESCRIPTION,
+				"Fermer l'onglet actif (" + formatShortcutLabel(KeyEvent.VK_W, false, false) + ")");
 
 		specialCharsMenuItem = new JCheckBoxMenuItem("Caractères spéciaux");
-		specialCharsMenuItem.setAccelerator(KeyStroke.getKeyStroke("control shift I"));
+		specialCharsMenuItem.setAccelerator(menuShortcutWithShift(KeyEvent.VK_I));
 
 		specialCharsToggle = new JToggleButton("¶");
 		specialCharsToggle
-			.setToolTipText("Afficher/masquer les caractères spéciaux (espaces, tabulations, fins de ligne)");
+				.setToolTipText("Afficher/masquer les caractères spéciaux (espaces, tabulations, fins de ligne)");
 
 		ActionListener toggleSpecialChars = e -> {
 			boolean selected = e.getSource() instanceof AbstractButton btn && btn.isSelected();
@@ -166,10 +178,11 @@ public class EditorFrame extends JFrame {
 		specialCharsToggle.addActionListener(toggleSpecialChars);
 
 		lspMenuItem = new JCheckBoxMenuItem("Activer LSP (clangd)", true);
-		lspMenuItem.setAccelerator(KeyStroke.getKeyStroke("control shift L"));
+		lspMenuItem.setAccelerator(menuShortcutWithShift(KeyEvent.VK_L));
 
 		lspToggle = new JToggleButton("LSP", true);
-		lspToggle.setToolTipText("Activer/désactiver le serveur LSP clangd (Ctrl+Shift+L)");
+		lspToggle.setToolTipText(
+				"Activer/désactiver le serveur LSP clangd (" + formatShortcutLabel(KeyEvent.VK_L, true, false) + ")");
 
 		ActionListener toggleLsp = e -> {
 			boolean selected = e.getSource() instanceof AbstractButton btn && btn.isSelected();
@@ -212,8 +225,9 @@ public class EditorFrame extends JFrame {
 				onUndoRequested.run();
 			}
 		};
-		undoAction.putValue(Action.ACCELERATOR_KEY, KeyStroke.getKeyStroke("control Z"));
-		undoAction.putValue(Action.SHORT_DESCRIPTION, "Annuler (Ctrl+Z)");
+		undoAction.putValue(Action.ACCELERATOR_KEY, menuShortcut(KeyEvent.VK_Z));
+		undoAction.putValue(Action.SHORT_DESCRIPTION,
+				"Annuler (" + formatShortcutLabel(KeyEvent.VK_Z, false, false) + ")");
 
 		Action redoAction = new AbstractAction("Rétablir") {
 			@Override
@@ -221,8 +235,9 @@ public class EditorFrame extends JFrame {
 				onRedoRequested.run();
 			}
 		};
-		redoAction.putValue(Action.ACCELERATOR_KEY, KeyStroke.getKeyStroke("control Y"));
-		redoAction.putValue(Action.SHORT_DESCRIPTION, "Rétablir (Ctrl+Y)");
+		redoAction.putValue(Action.ACCELERATOR_KEY, menuShortcut(KeyEvent.VK_Y));
+		redoAction.putValue(Action.SHORT_DESCRIPTION,
+				"Rétablir (" + formatShortcutLabel(KeyEvent.VK_Y, false, false) + ")");
 
 		undoMenuItem = new JMenuItem(undoAction);
 		redoMenuItem = new JMenuItem(redoAction);
@@ -232,7 +247,8 @@ public class EditorFrame extends JFrame {
 		editMenu.add(redoMenuItem);
 		editMenu.addSeparator();
 		formatMenuItem = new JMenuItem("Formater le document");
-		formatMenuItem.setAccelerator(KeyStroke.getKeyStroke("control alt L"));
+		formatMenuItem.setAccelerator(menuShortcutWithAlt(KeyEvent.VK_L));
+		formatMenuItem.setToolTipText("Formater le document (" + formatShortcutLabel(KeyEvent.VK_L, false, true) + ")");
 		formatMenuItem.addActionListener(e -> {
 			if (onFormatRequested != null) {
 				onFormatRequested.run();
@@ -255,10 +271,10 @@ public class EditorFrame extends JFrame {
 		toolBar.add(createToolbarButton(saveAction, "FileView.floppyDriveIcon"));
 		undoButton = createToolbarButton(undoAction, "");
 		undoButton.setText("↶");
-		undoButton.setToolTipText("Annuler (Ctrl+Z)");
+		undoButton.setToolTipText("Annuler (" + formatShortcutLabel(KeyEvent.VK_Z, false, false) + ")");
 		redoButton = createToolbarButton(redoAction, "");
 		redoButton.setText("↷");
-		redoButton.setToolTipText("Rétablir (Ctrl+Y)");
+		redoButton.setToolTipText("Rétablir (" + formatShortcutLabel(KeyEvent.VK_Y, false, false) + ")");
 
 		toolBar.addSeparator();
 		toolBar.add(undoButton);
@@ -295,18 +311,16 @@ public class EditorFrame extends JFrame {
 
 	private void bindGlobalShortcuts() {
 		JComponent root = getRootPane();
-		root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
-			.put(KeyStroke.getKeyStroke("control W"), "close-tab");
-		root.getActionMap()
-			.put("close-tab", new AbstractAction() {
-				@Override
-				public void actionPerformed(ActionEvent e) {
-					int idx = tabbedPane.getSelectedIndex();
-					if (idx >= 0) {
-						onCloseTabRequested.accept(idx);
-					}
+		root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(menuShortcut(KeyEvent.VK_W), "close-tab");
+		root.getActionMap().put("close-tab", new AbstractAction() {
+			@Override
+			public void actionPerformed(ActionEvent e) {
+				int idx = tabbedPane.getSelectedIndex();
+				if (idx >= 0) {
+					onCloseTabRequested.accept(idx);
 				}
-			});
+			}
+		});
 	}
 
 	private JButton createToolbarButton(Action action, String iconKey) {
@@ -416,7 +430,7 @@ public class EditorFrame extends JFrame {
 		closeButton.setBorderPainted(false);
 		closeButton.setContentAreaFilled(false);
 		closeButton.setFocusable(false);
-		closeButton.setToolTipText("Fermer l'onglet (Ctrl+W)");
+		closeButton.setToolTipText("Fermer l'onglet (" + formatShortcutLabel(KeyEvent.VK_W, false, false) + ")");
 		closeButton.addActionListener(e -> {
 			int idx = tabbedPane.indexOfComponent(tabContent);
 			if (idx >= 0) {
@@ -471,6 +485,45 @@ public class EditorFrame extends JFrame {
 		if (lspMenuItem != null) {
 			lspMenuItem.setEnabled(enabled);
 		}
+	}
+
+	public static KeyStroke menuShortcut(int keyCode) {
+		int mask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+		return KeyStroke.getKeyStroke(keyCode, mask);
+	}
+
+	public static KeyStroke menuShortcutWithShift(int keyCode) {
+		int mask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() | InputEvent.SHIFT_DOWN_MASK;
+		return KeyStroke.getKeyStroke(keyCode, mask);
+	}
+
+	public static KeyStroke menuShortcutWithAlt(int keyCode) {
+		int mask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() | InputEvent.ALT_DOWN_MASK;
+		return KeyStroke.getKeyStroke(keyCode, mask);
+	}
+
+	private static String formatShortcutLabel(int keyCode, boolean shift, boolean alt) {
+		String keyText = KeyEvent.getKeyText(keyCode);
+		if (MAC_OS) {
+			StringBuilder sb = new StringBuilder();
+			if (shift) {
+				sb.append("⇧");
+			}
+			if (alt) {
+				sb.append("⌥");
+			}
+			sb.append("⌘").append(keyText);
+			return sb.toString();
+		}
+		StringBuilder sb = new StringBuilder("Ctrl+");
+		if (shift) {
+			sb.append("Shift+");
+		}
+		if (alt) {
+			sb.append("Alt+");
+		}
+		sb.append(keyText);
+		return sb.toString();
 	}
 
 	public boolean isExpandTabsSelected() {

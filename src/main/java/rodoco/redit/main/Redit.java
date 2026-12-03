@@ -1,6 +1,7 @@
 package rodoco.redit.main; // (ou rodoco.redit selon ton pom.xml)
 
 import java.util.List;
+import java.util.Locale;
 
 import javax.swing.SwingUtilities;
 
@@ -21,6 +22,13 @@ public class Redit {
 
 	public static void main(String[] args) {
 		LOGGER.debug("Application started");
+		
+		if (System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac")) {
+			System.setProperty("apple.laf.useScreenMenuBar", "true");
+			System.setProperty("apple.awt.application.name", "Redit");
+			System.setProperty("apple.eawt.quitStrategy", "CLOSE_ALL_WINDOWS");
+		}
+		
 		FlatDarkLaf.setup();
 
 		SwingUtilities.invokeLater(() -> {

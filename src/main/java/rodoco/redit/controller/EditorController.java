@@ -40,6 +40,7 @@ import org.slf4j.LoggerFactory;
 import rodoco.redit.lsp.LspController;
 import rodoco.redit.model.EditorTab;
 import rodoco.redit.service.CodeFormattingService;
+import rodoco.redit.service.CodeFormattingServiceOld;
 import rodoco.redit.service.CodeLexerIndentationService;
 import rodoco.redit.service.DocumentFileService;
 import rodoco.redit.service.EditorStateService;
@@ -699,10 +700,15 @@ public class EditorController {
 				}
 			});
 
-		bindKeyAction(textPane, "control Z", "redit-undo", undoRedoController::undoActiveTab);
-		bindKeyAction(textPane, "control Y", "redit-redo", undoRedoController::redoActiveTab);
+//		bindKeyAction(textPane, "control Z", "redit-undo", undoRedoController::undoActiveTab);
+//		bindKeyAction(textPane, "control Y", "redit-redo", undoRedoController::redoActiveTab);
 		bindKeyAction(textPane, "control SPACE", "lsp-complete", () -> lspManager.triggerCompletion(tab));
 
+		bindKeyAction(textPane, EditorFrame.menuShortcut(KeyEvent.VK_Z), "redit-undo", undoRedoController::undoActiveTab);
+		bindKeyAction(textPane, EditorFrame.menuShortcut(KeyEvent.VK_Y), "redit-redo", undoRedoController::redoActiveTab);
+//		bindKeyAction(textPane, EditorFrame.menuShortcut(KeyEvent.VK_SPACE), "lsp-complete", () -> lspManager.triggerCompletion(tab));
+		
+		
 		textPane.getInputMap(JComponent.WHEN_FOCUSED)
 			.put(KeyStroke.getKeyStroke("TAB"), "indent-right");
 		textPane.getActionMap()
@@ -719,6 +725,7 @@ public class EditorController {
 
 		bindKeyAction(textPane, "shift TAB", "indent-left", () -> triggerIndentation(tab, false));
 
+		
 		textPane.addKeyListener(new KeyAdapter() {
 			@Override
 			public void keyPressed(KeyEvent e) {
@@ -763,6 +770,18 @@ public class EditorController {
 	private void bindKeyAction(JComponent target, String keyStroke, String actionName, Runnable action) {
 		target.getInputMap(JComponent.WHEN_FOCUSED)
 			.put(KeyStroke.getKeyStroke(keyStroke), actionName);
+		target.getActionMap()
+			.put(actionName, new AbstractAction() {
+				@Override
+				public void actionPerformed(ActionEvent e) {
+					action.run();
+				}
+			});
+	}
+	
+	private void bindKeyAction(JComponent target, KeyStroke keyStroke, String actionName, Runnable action) {
+		target.getInputMap(JComponent.WHEN_FOCUSED)
+			.put(keyStroke, actionName);
 		target.getActionMap()
 			.put(actionName, new AbstractAction() {
 				@Override
