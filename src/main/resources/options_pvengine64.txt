@@ -1,0 +1,126 @@
+================================================================================
+LISTE DES OPTIONS EN LIGNE DE COMMANDE POUR POV-RAY WINDOWS (pvengine64.exe)
+================================================================================
+
+Syntaxe générale :
+pvengine64.exe [Commutateurs Windows] /RENDER "scene.pov" [Options de rendu]
+
+Exemple type :
+pvengine64.exe /NR /EXIT /RENDER "checker.pov" +W1920 +H1080 +A0.3 -D +O"checker.png"
+
+
+--------------------------------------------------------------------------------
+1. COMMUTATEURS SPÉCIFIQUES À WINDOWS (pvengine64.exe)
+--------------------------------------------------------------------------------
+Note : Ces options doivent être placées AVANT les paramètres de rendu (+ / -).
+L'option /RENDER doit être immédiatement suivie du nom du fichier.
+
+/RENDER <fichier>     Charge et lance immédiatement le rendu du fichier (.pov ou .ini).
+/EXIT                 Ferme POV-Ray automatiquement à la fin du rendu.
+/NR                   (ou /NORESTORE) Empêche la réouverture des fichiers précédents.
+/EDIT <fichier>       Ouvre le fichier dans l'éditeur sans lancer de rendu.
+/DEMO                 Lance la scène de démonstration intégrée.
+/DEBUG                Active les messages de débogage internes de l'interface Windows.
+
+
+--------------------------------------------------------------------------------
+2. FICHIERS D'ENTRÉE, BIBLIOTHÈQUES ET VARIABLES
+--------------------------------------------------------------------------------
+Option                Équivalent .ini          Description
+--------------------------------------------------------------------------------
++I<fichier>           Input_File_Name=         Fichier scène (.pov) à compiler.
++L<dossier>           Library_Path=            Ajoute un dossier de recherche (#include).
++HI<fichier>          Include_Header=          Force l'inclusion d'un fichier d'en-tête.
++MV<version>          Version=                 Version de compatibilité (ex: +MV3.7).
+Declare=<nom>=<val>   Declare=                 Déclare une variable flottante globale
+                                               (ex: Declare=Angle=45).
+
+
+--------------------------------------------------------------------------------
+3. DIMENSIONS, AFFICHAGE ET FICHIER DE SORTIE
+--------------------------------------------------------------------------------
+Option                Équivalent .ini          Description
+--------------------------------------------------------------------------------
++W<n>                 Width=                   Largeur de l'image en pixels (ex: +W1920).
++H<n>                 Height=                  Hauteur de l'image en pixels (ex: +H1080).
++O<fichier>           Output_File_Name=        Chemin et nom du fichier image de sortie.
++F / -F               Output_File_Type=        Active (+F) ou désactive (-F) l'écriture
+                                               sur le disque.
++FN                   Output_File_Type=N       Format de sortie PNG (défaut sur v3.7+).
++FJ                   Output_File_Type=J       Format de sortie JPEG.
++FT                   Output_File_Type=T       Format de sortie TGA (non compressé).
++FC                   Output_File_Type=C       Format de sortie TGA compressé (RLE).
++FP                   Output_File_Type=P       Format de sortie PPM.
++FE                   Output_File_Type=E       Format de sortie OpenEXR (HDR).
++FH                   Output_File_Type=H       Format de sortie Radiance HDR.
++UA / -UA             Output_Alpha=            Active (+UA) ou désactive (-UA) la
+                                               transparence (canal Alpha).
++D / -D               Display=                 Affiche (+D) ou masque (-D) la fenêtre
+                                               d'aperçu pendant le rendu.
++P / -P               Pause_When_Done=         Met en pause après le rendu (+P) ou non (-P).
++C / -C               Continue_Trace=          Reprend un rendu interrompu.
+
+
+--------------------------------------------------------------------------------
+4. RENDU PARTIEL (RECADRAGE / RÉGION)
+--------------------------------------------------------------------------------
+Option                Équivalent .ini          Description
+--------------------------------------------------------------------------------
++SC<val>              Start_Column=            Colonne de début (en pixels ou % 0.0-1.0).
++EC<val>              End_Column=              Colonne de fin (en pixels ou % 0.0-1.0).
++SR<val>              Start_Row=               Ligne de début (en pixels ou % 0.0-1.0).
++ER<val>              End_Row=                 Ligne de fin (en pixels ou % 0.0-1.0).
+
+
+--------------------------------------------------------------------------------
+5. QUALITÉ, ANTICRÉNELAGE ET PERFORMANCES
+--------------------------------------------------------------------------------
+Option                Équivalent .ini          Description
+--------------------------------------------------------------------------------
++Q<0..11>             Quality=                 Niveau de qualité (0 = couleurs brutes,
+                                               9 = qualité maximale, 11 = radiosité/subsurface).
++A<seuil> / -A        Antialias=               Active l'anticrénelage avec seuil de contraste
+                                               (ex: +A0.3 ; plus bas = plus fin).
++AM<1|2>              Sampling_Method=         Méthode d'échantillonnage :
+                                               1 = non-adaptatif, 2 = adaptatif récursif.
++R<n>                 Antialias_Depth=         Profondeur de récursion (défaut : 3).
++J<val> / -J          Jitter=                  Ajoute du bruit aléatoire à l'anticrénelage
+                                               (ex: +J1.0) ou le désactive (-J).
++WT<n>                Work_Threads=            Nombre de threads CPU utilisés (ex: +WT8).
++BS<n>                Render_Block_Size=       Taille des blocs de rendu en pixels.
++RP<n>                Render_Pattern=          Ordre de calcul des blocs (0 à 5).
++MB<n> / -MB          Bounding=                Seuil d'activation des boîtes englobantes
+                                               (défaut : +MB25, -MB pour désactiver).
++UL / -UL             Use_Light_Buffer=        Active/désactive le tampon de lumière.
++UV / -UV             Use_Vista_Buffer=        Active/désactive le tampon de visibilité.
+
+
+--------------------------------------------------------------------------------
+6. ANIMATION
+--------------------------------------------------------------------------------
+Option                Équivalent .ini          Description
+--------------------------------------------------------------------------------
++K<val>               Clock=                   Valeur fixe de la variable 'clock'.
++KFI<n>               Initial_Frame=           Numéro de la première image.
++KFF<n>               Final_Frame=             Numéro de la dernière image (ex: +KFF120).
++KI<val>              Initial_Clock=           Valeur initiale de 'clock' (défaut : 0.0).
++KF<val>              Final_Clock=             Valeur finale de 'clock' (défaut : 1.0).
++SF<n>                Subset_Start_Frame=      Première image d'un sous-ensemble à rendre.
++EF<n>                Subset_End_Frame=        Dernière image d'un sous-ensemble à rendre.
++KC / -KC             Cyclic_Animation=        Ajuste 'clock' pour une boucle fluide.
+
+
+--------------------------------------------------------------------------------
+7. REDIRECTION DES LOGS ET MESSAGES (CONSOLE)
+--------------------------------------------------------------------------------
+Option                Équivalent .ini          Description
+--------------------------------------------------------------------------------
++GA<fichier>          All_File=                Redirige tous les messages vers un fichier.
++GF<fichier>          Fatal_File=              Redirige uniquement les erreurs fatales.
++GW<fichier>          Warning_File=            Redirige uniquement les avertissements.
++GS<fichier>          Statistic_File=          Redirige uniquement les statistiques.
++GR<fichier>          Render_File=             Redirige les informations de rendu.
++GD<fichier>          Debug_File=              Redirige les messages de débogage (#debug).
+-GA                   All_Console=Off          Désactive l'affichage dans la console interne.
++V / -V               Verbose=                 Active (+V) ou désactive (-V) l'affichage de
+                                               l'avancement en temps réel.
