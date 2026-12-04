@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-input="duke_icon.png"
-output="duke_icon_round.png"
+input="typewriter.png"
+output="typewriter_round.png"
 
 w=$(magick identify -format "%w" "$input")
 h=$(magick identify -format "%h" "$input")
