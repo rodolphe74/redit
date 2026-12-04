@@ -65,7 +65,7 @@ public class EditorFrame extends JFrame {
 	private static final long serialVersionUID = 1L;
 	private static final Logger LOGGER = LoggerFactory.getLogger(EditorFrame.class);
 	private static final boolean MAC_OS = System.getProperty("os.name", "").toLowerCase().contains("mac");
-	private static final String DEFAULT_ICON_RESOURCE = "/duke_icon_round.png";
+	private static final String DEFAULT_ICON_RESOURCE = "/typewriter_round.png";
 
 	private final JTabbedPane tabbedPane;
 	private final StatusBar statusBar;
