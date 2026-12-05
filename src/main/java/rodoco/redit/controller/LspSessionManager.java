@@ -46,7 +46,7 @@ public class LspSessionManager {
 	private final CompletionPopup completionPopup;
 	private final SignaturePopup signaturePopup;
 
-	private UndoRedoController undoRedoController;
+	private FullTextUndoController undoRedoController;
 	private Consumer<EditorTab> onCompletionApplied;
 	private boolean insertingCompletion = false;
 
@@ -70,7 +70,7 @@ public class LspSessionManager {
 		this.signaturePopup = new SignaturePopup(owner);
 	}
 
-	public void setUndoRedoController(UndoRedoController undoRedoController) {
+	public void setUndoRedoController(FullTextUndoController undoRedoController) {
 		this.undoRedoController = undoRedoController;
 	}
 

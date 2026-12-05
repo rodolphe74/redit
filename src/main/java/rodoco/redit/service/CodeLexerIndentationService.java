@@ -16,7 +16,7 @@ import javax.swing.text.JTextComponent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import rodoco.redit.controller.UndoRedoController.TextEdit;
+import rodoco.redit.controller.FullTextUndoController.TextEdit;
 import rodoco.redit.syntax.LanguageDefinition;
 import rodoco.redit.syntax.SyntaxLexer;
 import rodoco.redit.syntax.TokenSpan;
@@ -26,7 +26,8 @@ public class CodeLexerIndentationService {
 
 	@FunctionalInterface
 	public interface EditsRecorder {
-		void recordEdits(List<TextEdit> edits, int caretBefore, int caretAfter);
+		void recordEdits(List<TextEdit> edits, int caretBefore,
+				int caretAfter);
 	}
 
 	private enum DedentMatchMode {
@@ -72,8 +73,7 @@ public class CodeLexerIndentationService {
 				return false;
 			}
 			return switch (mode) {
-			case INDENT_ONLY_LINE -> !beforeCaret.isEmpty() && beforeCaret.chars()
-				.allMatch(c -> c == ' ' || c == '\t');
+			case INDENT_ONLY_LINE -> !beforeCaret.isEmpty() && beforeCaret.chars().allMatch(c -> c == ' ' || c == '\t');
 			case AFTER_PREFIXES -> {
 				String candidate = beforeCaret.stripLeading();
 				if (caseInsensitive) {
@@ -277,8 +277,7 @@ public class CodeLexerIndentationService {
 
 			if (!trigger.opensBlock()) {
 				String nextIndent = baseIndent;
-				if (!blockedByLexical && policy.enterIndentRule()
-					.matchesOpen(beforeCaret)) {
+				if (!blockedByLexical && policy.enterIndentRule().matchesOpen(beforeCaret)) {
 					nextIndent = baseIndent + getIndentUnit();
 				}
 				if (!nextIndent.isEmpty()) {
@@ -375,8 +374,7 @@ public class CodeLexerIndentationService {
 
 		LanguageDefinition langDef = LanguageDefinition.fromId(languageId);
 		IndentationPolicy policy = policyFor(langDef);
-		DedentRule rule = policy.dedentRules()
-			.get(typedChar);
+		DedentRule rule = policy.dedentRules().get(typedChar);
 		if (rule == null) {
 			return false;
 		}
@@ -537,8 +535,7 @@ public class CodeLexerIndentationService {
 			return null;
 		}
 
-		String rawTag = beforeCaret.substring(lastLt + 1, lastGt)
-			.trim();
+		String rawTag = beforeCaret.substring(lastLt + 1, lastGt).trim();
 		if (rawTag.isEmpty() || rawTag.startsWith("/") || rawTag.startsWith("!") || rawTag.startsWith("?")
 				|| rawTag.endsWith("/")) {
 			return null;

@@ -1057,6 +1057,7 @@ public class EditorFrame extends JFrame {
 	public void setPovrayMenuEnabled(boolean enabled) {
 		povrayMenu.setEnabled(enabled);
 	}
+	
 
 	public void setOnFormatRequested(Runnable listener) {
 		this.onFormatRequested = listener;

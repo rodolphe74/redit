@@ -23,11 +23,11 @@ public class Redit {
 	public static void main(String[] args) {
 		LOGGER.debug("Application started");
 		
-		if (System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac")) {
-			System.setProperty("apple.laf.useScreenMenuBar", "true");
-			System.setProperty("apple.awt.application.name", "Redit");
-			System.setProperty("apple.eawt.quitStrategy", "CLOSE_ALL_WINDOWS");
-		}
+//		if (System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac")) {
+//			System.setProperty("apple.laf.useScreenMenuBar", "true");
+//			System.setProperty("apple.awt.application.name", "Redit");
+//			System.setProperty("apple.eawt.quitStrategy", "CLOSE_ALL_WINDOWS");
+//		}
 		
 		FlatDarkLaf.setup();
 
