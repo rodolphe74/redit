@@ -32,6 +32,11 @@ public class FullTextUndoController {
 	private static final Logger LOGGER = LoggerFactory.getLogger(FullTextUndoController.class);
 	private static final int MAX_HISTORY_SIZE = 200;
 
+	@FunctionalInterface
+	public interface DocumentMutation {
+		void run() throws BadLocationException;
+	}
+
 	public record TextEdit(int offset, String deleted, String inserted, int caretBefore, int caretAfter) {
 	}
 
@@ -118,7 +123,7 @@ public class FullTextUndoController {
 
 	private final WeakHashMap<EditorTab, TabHistory> histories = new WeakHashMap<>();
 	private boolean applyingUndoRedo = false;
-	private boolean insertingSnippet = false;
+	private boolean bulkEditing = false;
 
 	public FullTextUndoController(EditorFrame frame, JFlexSyntaxHighlightingService syntaxService,
 			Supplier<EditorTab> activeTabSupplier, BiConsumer<EditorTab, Boolean> dirtySetter,
@@ -141,12 +146,8 @@ public class FullTextUndoController {
 		return applyingUndoRedo;
 	}
 
-	public boolean isInsertingSnippet() {
-		return insertingSnippet;
-	}
-
-	public void setInsertingSnippet(boolean insertingSnippet) {
-		this.insertingSnippet = insertingSnippet;
+	public boolean isBulkEditing() {
+		return bulkEditing;
 	}
 
 	public long getTotalHistoryBytes() {
@@ -178,80 +179,62 @@ public class FullTextUndoController {
 		}
 	}
 
-	public void beginCompoundEdit(EditorTab tab, int caretBefore) {
-		if (tab == null || applyingUndoRedo) {
+	public void runCompoundEdit(EditorTab tab, int caretBefore, DocumentMutation mutation) throws BadLocationException {
+		if (tab == null || mutation == null) {
 			return;
 		}
+		if (applyingUndoRedo) {
+			mutation.run();
+			return;
+		}
+
 		TabHistory h = historyOf(tab);
-		if (!h.compoundActive) {
+		boolean startedHere = !h.compoundActive;
+		if (startedHere) {
 			h.compoundActive = true;
 			h.compoundCaretBefore = caretBefore;
 		}
-	}
 
-	public void endCompoundEdit(EditorTab tab, int caretAfter) {
-		if (tab == null) {
-			return;
+		boolean previousBulk = this.bulkEditing;
+		this.bulkEditing = true;
+		try {
+			mutation.run();
+			if (startedHere) {
+				int caretAfter = (tab.getTextPane() != null) ? tab.getTextPane().getCaretPosition() : caretBefore;
+				h.compoundActive = false;
+				captureSnapshot(tab, h.compoundCaretBefore, caretAfter);
+			}
+		} catch (Exception ex) {
+			if (startedHere) {
+				h.compoundActive = false;
+				h.compoundCaretBefore = 0;
+			}
+			throw ex;
+		} finally {
+			this.bulkEditing = previousBulk;
 		}
-		TabHistory h = historyOf(tab);
-		if (!h.compoundActive) {
-			return;
-		}
-		h.compoundActive = false;
-		captureSnapshot(tab, h.compoundCaretBefore, caretAfter);
-	}
-
-	public void cancelCompoundEdit(EditorTab tab) {
-		if (tab == null) {
-			return;
-		}
-		TabHistory h = historyOf(tab);
-		h.compoundActive = false;
-		h.compoundCaretBefore = 0;
 	}
 
 	public void recordInsert(EditorTab tab, int offset, String inserted, int caretBefore, int caretAfter) {
-		if (tab == null || applyingUndoRedo || insertingSnippet || inserted == null || inserted.isEmpty()) {
-			return;
-		}
-		if (historyOf(tab).compoundActive) {
-			return;
-		}
-		captureSnapshot(tab, caretBefore, caretAfter);
+		tryCaptureSnapshot(tab, inserted != null && !inserted.isEmpty(), caretBefore, caretAfter);
 	}
 
 	public void recordRemove(EditorTab tab, int offset, String deleted, int caretBefore, int caretAfter) {
-		if (tab == null || applyingUndoRedo || insertingSnippet || deleted == null || deleted.isEmpty()) {
-			return;
-		}
-		if (historyOf(tab).compoundActive) {
-			return;
-		}
-		captureSnapshot(tab, caretBefore, caretAfter);
+		tryCaptureSnapshot(tab, deleted != null && !deleted.isEmpty(), caretBefore, caretAfter);
 	}
 
 	public void recordReplacement(EditorTab tab, int offset, String deleted, String inserted, int caretBefore,
 			int caretAfter) {
-		if (tab == null || applyingUndoRedo || insertingSnippet) {
-			return;
-		}
-		boolean hasDeleted = deleted != null && !deleted.isEmpty();
-		boolean hasInserted = inserted != null && !inserted.isEmpty();
-		if (!hasDeleted && !hasInserted) {
-			return;
-		}
-		if (historyOf(tab).compoundActive) {
-			return;
-		}
-		captureSnapshot(tab, caretBefore, caretAfter);
+		boolean hasChange = (deleted != null && !deleted.isEmpty()) || (inserted != null && !inserted.isEmpty());
+		tryCaptureSnapshot(tab, hasChange, caretBefore, caretAfter);
 	}
 
-	public void recordBatch(EditorTab tab, List<FullTextUndoController.TextEdit> edits, int caretBefore,
-			int caretAfter) {
-		if (tab == null || applyingUndoRedo || insertingSnippet || edits == null || edits.isEmpty()) {
-			return;
-		}
-		if (historyOf(tab).compoundActive) {
+	public void recordBatch(EditorTab tab, List<TextEdit> edits, int caretBefore, int caretAfter) {
+		tryCaptureSnapshot(tab, edits != null && !edits.isEmpty(), caretBefore, caretAfter);
+	}
+
+	private void tryCaptureSnapshot(EditorTab tab, boolean hasChange, int caretBefore, int caretAfter) {
+		if (tab == null || !hasChange || applyingUndoRedo || bulkEditing || historyOf(tab).compoundActive) {
 			return;
 		}
 		captureSnapshot(tab, caretBefore, caretAfter);
@@ -328,8 +311,7 @@ public class FullTextUndoController {
 
 		try {
 			String restoredText = targetSnapshot.decompress();
-			int targetCaret = undoneState.caretBefore();
-			applyTextSnapshot(active, restoredText, targetCaret);
+			applyTextSnapshot(active, restoredText, undoneState.caretBefore());
 			afterUndoRedo(active);
 		} catch (DataFormatException | BadLocationException ex) {
 			LOGGER.error("Erreur lors de l'undo sur {}", active.getTitle(), ex);

@@ -1,3 +1,4 @@
+
 package rodoco.redit.controller;
 
 import java.awt.Font;
@@ -16,6 +17,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 import javax.swing.AbstractAction;
 import javax.swing.JComponent;
@@ -264,7 +267,7 @@ public class EditorController {
 				int caretBefore = textPane.getCaretPosition();
 				super.insertString(fb, offset, string, attr);
 
-				if (!isHistoryIgnored(textPane)) {
+				if (!isDocumentMutationIgnored(textPane)) {
 					int caretAfter = textPane.getCaretPosition();
 					undoRedoController.recordInsert(tab, offset, string, caretBefore, caretAfter);
 				}
@@ -279,7 +282,7 @@ public class EditorController {
 
 				super.replace(fb, offset, length, text, attrs);
 
-				if (!isHistoryIgnored(textPane)) {
+				if (!isDocumentMutationIgnored(textPane)) {
 					int caretAfter = textPane.getCaretPosition();
 					undoRedoController.recordReplacement(tab, offset, deleted, inserted, caretBefore, caretAfter);
 				}
@@ -295,7 +298,7 @@ public class EditorController {
 
 				super.remove(fb, offset, length);
 
-				if (!isHistoryIgnored(textPane) && !deleted.isEmpty()) {
+				if (!isDocumentMutationIgnored(textPane) && !deleted.isEmpty()) {
 					int caretAfter = textPane.getCaretPosition();
 					undoRedoController.recordRemove(tab, offset, deleted, caretBefore, caretAfter);
 				}
@@ -303,8 +306,8 @@ public class EditorController {
 		});
 	}
 
-	private boolean isHistoryIgnored(SpecialCharsTextPane textPane) {
-		return undoRedoController.isApplyingUndoRedo() || undoRedoController.isInsertingSnippet()
+	private boolean isDocumentMutationIgnored(SpecialCharsTextPane textPane) {
+		return undoRedoController.isApplyingUndoRedo() || undoRedoController.isBulkEditing()
 				|| syntaxService.isApplyingStyles() || indentationService.isModifyingIndentation()
 				|| textPane.isUpdatingTabSize() || lspManager.isInsertingCompletion();
 	}
@@ -403,17 +406,12 @@ public class EditorController {
 
 		int caretBefore = textPane.getCaretPosition();
 		try {
-			doc.remove(0, doc.getLength());
-			doc.insertString(0, formatted, null);
-
-			int caretAfter = Math.min(caretBefore, doc.getLength());
-			textPane.setCaretPosition(caretAfter);
-			undoRedoController.recordReplacement(active, 0, currentText, formatted, caretBefore, caretAfter);
-			setTabDirty(active, true);
-			scheduleSyntaxHighlight(active);
-			syncTabDocument(active);
-			statusBarUpdater.update(active);
-			textPane.requestFocusInWindow();
+			undoRedoController.runCompoundEdit(active, caretBefore, () -> {
+				doc.remove(0, doc.getLength());
+				doc.insertString(0, formatted, null);
+				textPane.setCaretPosition(Math.min(caretBefore, doc.getLength()));
+			});
+			finalizeDocumentEdit(active, textPane);
 		} catch (BadLocationException ex) {
 			LOGGER.error("Erreur lors du formatage du document", ex);
 			showError("Impossible de formater le document : " + ex.getMessage(), "Formatage");
@@ -432,32 +430,43 @@ public class EditorController {
 		int end = Math.max(textPane.getSelectionStart(), textPane.getSelectionEnd());
 		int caretBefore = textPane.getCaretPosition();
 
-		undoRedoController.beginCompoundEdit(active, caretBefore);
-		undoRedoController.setInsertingSnippet(true);
 		try {
-			if (end > start) {
-				doc.remove(start, end - start);
-			}
-			doc.insertString(start, template, null);
-
-			int caretAfter = start + template.length();
-			textPane.setCaretPosition(caretAfter);
-
-			undoRedoController.setInsertingSnippet(false);
-			undoRedoController.endCompoundEdit(active, caretAfter);
-
-			setTabDirty(active, true);
-			scheduleSyntaxHighlight(active);
-			syncTabDocument(active);
-			statusBarUpdater.update(active);
-			textPane.requestFocusInWindow();
+			undoRedoController.runCompoundEdit(active, caretBefore, () -> {
+				if (end > start) {
+					doc.remove(start, end - start);
+				}
+				doc.insertString(start, template, null);
+				textPane.setCaretPosition(start + template.length());
+			});
+			finalizeDocumentEdit(active, textPane);
 		} catch (BadLocationException ex) {
-			undoRedoController.cancelCompoundEdit(active);
 			LOGGER.error("Erreur insertion snippet POV-Ray", ex);
 			showError("Impossible d'insérer le snippet : " + ex.getMessage(), "Erreur");
-		} finally {
-			undoRedoController.setInsertingSnippet(false);
 		}
+	}
+
+	private void finalizeDocumentEdit(EditorTab tab, SpecialCharsTextPane textPane) {
+		setTabDirty(tab, true);
+		scheduleSyntaxHighlight(tab);
+		syncTabDocument(tab);
+		if (getActiveTab() == tab) {
+			statusBarUpdater.update(tab);
+		}
+		textPane.requestFocusInWindow();
+	}
+
+	private boolean runCompoundIndentation(EditorTab tab, SpecialCharsTextPane textPane, BooleanSupplier action) {
+		if (tab == null || action == null) {
+			return false;
+		}
+		AtomicBoolean result = new AtomicBoolean(false);
+		try {
+			undoRedoController.runCompoundEdit(tab, textPane.getCaretPosition(),
+					() -> result.set(action.getAsBoolean()));
+		} catch (BadLocationException ex) {
+			LOGGER.error("Erreur lors de l'indentation", ex);
+		}
+		return result.get();
 	}
 
 	private void launchPovrayRender() {
@@ -773,12 +782,13 @@ public class EditorController {
 					return;
 				}
 				if (e.getKeyCode() == KeyEvent.VK_ENTER && !e.isShiftDown() && !e.isControlDown() && !e.isAltDown()) {
-					if (indentationService.handleEnter(textPane, tab.getLanguageId(),
+					if (runCompoundIndentation(tab, textPane, () -> indentationService.handleEnter(textPane,
+							tab.getLanguageId(),
 							(edits, caretBefore, caretAfter) -> undoRedoController.recordBatch(tab, edits.stream()
 									.map(edit -> new FullTextUndoController.TextEdit(edit.offset(), edit.deleted(),
 											edit.inserted(), edit.caretBefore(), edit.caretAfter()))
 									.toList(), caretBefore, caretAfter),
-							() -> syncTabDocument(tab))) {
+							() -> syncTabDocument(tab)))) {
 						e.consume();
 					}
 				}
@@ -788,12 +798,13 @@ public class EditorController {
 			public void keyTyped(KeyEvent e) {
 				char ch = e.getKeyChar();
 				if (ch == '}' || ch == ']' || ch == '/' || ch == ')') {
-					if (indentationService.handleClosingToken(textPane, tab.getLanguageId(), ch,
+					if (runCompoundIndentation(tab, textPane, () -> indentationService.handleClosingToken(textPane,
+							tab.getLanguageId(), ch,
 							(edits, caretBefore, caretAfter) -> undoRedoController.recordBatch(tab, edits.stream()
 									.map(edit -> new FullTextUndoController.TextEdit(edit.offset(), edit.deleted(),
 											edit.inserted(), edit.caretBefore(), edit.caretAfter()))
 									.toList(), caretBefore, caretAfter),
-							() -> syncTabDocument(tab))) {
+							() -> syncTabDocument(tab)))) {
 						e.consume();
 					}
 				}
@@ -829,9 +840,7 @@ public class EditorController {
 	}
 
 	private void onDocumentModified(EditorTab tab, SpecialCharsTextPane textPane, boolean inserted) {
-		if (undoRedoController.isApplyingUndoRedo() || undoRedoController.isInsertingSnippet()
-				|| syntaxService.isApplyingStyles() || indentationService.isModifyingIndentation()
-				|| textPane.isUpdatingTabSize() || lspManager.isInsertingCompletion()) {
+		if (isDocumentMutationIgnored(textPane)) {
 			return;
 		}
 		setTabDirty(tab, true);
@@ -871,14 +880,17 @@ public class EditorController {
 			}
 			return;
 		}
-		indentationService.indentSelectionOrLine(textPane, indentRight,
-				(edits, caretBefore, caretAfter) -> undoRedoController.recordBatch(tab,
-						edits.stream()
-								.map(e -> new FullTextUndoController.TextEdit(e.offset(), e.deleted(), e.inserted(),
-										e.caretBefore(), e.caretAfter()))
-								.toList(),
-						caretBefore, caretAfter),
-				() -> syncTabDocument(tab));
+		runCompoundIndentation(tab, textPane, () -> {
+			indentationService.indentSelectionOrLine(textPane, indentRight,
+					(edits, caretBefore, caretAfter) -> undoRedoController.recordBatch(tab,
+							edits.stream()
+									.map(e -> new FullTextUndoController.TextEdit(e.offset(), e.deleted(), e.inserted(),
+											e.caretBefore(), e.caretAfter()))
+									.toList(),
+							caretBefore, caretAfter),
+					() -> syncTabDocument(tab));
+			return true;
+		});
 	}
 
 	private void highlightTab(EditorTab tab) {
