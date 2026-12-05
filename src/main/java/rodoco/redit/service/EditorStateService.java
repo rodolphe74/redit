@@ -27,6 +27,7 @@ public class EditorStateService {
 	private static final String KEY_CLANGD_BINARY = "binary.clangd";
 	private static final String KEY_PYLSP_BINARY = "binary.pylsp";
 	private static final String KEY_POVRAY_BINARY = "binary.povray";
+	private static final String KEY_POVRAY_ARGS = "args.povray";
 
 	private static final int DEFAULT_WIDTH = 750;
 	private static final int DEFAULT_HEIGHT = 520;
@@ -80,13 +81,14 @@ public class EditorStateService {
 
 	public ToolBinaries getToolBinaries() {
 		return new ToolBinaries(getTrimmedProperty(KEY_CLANGD_BINARY), getTrimmedProperty(KEY_PYLSP_BINARY),
-				getTrimmedProperty(KEY_POVRAY_BINARY));
+				getTrimmedProperty(KEY_POVRAY_BINARY), getTrimmedProperty(KEY_POVRAY_ARGS));
 	}
 
 	public void saveToolBinaries(ToolBinaries binaries) throws IOException {
 		setOrRemoveProperty(KEY_CLANGD_BINARY, binaries != null ? binaries.clangd() : "");
 		setOrRemoveProperty(KEY_PYLSP_BINARY, binaries != null ? binaries.pylsp() : "");
 		setOrRemoveProperty(KEY_POVRAY_BINARY, binaries != null ? binaries.povray() : "");
+		setOrRemoveProperty(KEY_POVRAY_ARGS, binaries != null ? binaries.povrayArgs() : "");
 		storeProperties("Redit last session state");
 	}
 
@@ -170,6 +172,6 @@ public class EditorStateService {
 			boolean lspEnabled, boolean expandTabs) {
 	}
 
-	public record ToolBinaries(String clangd, String pylsp, String povray) {
+	public record ToolBinaries(String clangd, String pylsp, String povray, String povrayArgs) {
 	}
 }

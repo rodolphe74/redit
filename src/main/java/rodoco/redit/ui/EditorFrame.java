@@ -2,10 +2,14 @@ package rodoco.redit.ui;
 
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.Insets;
+import java.awt.RenderingHints;
 import java.awt.Taskbar;
 import java.awt.Toolkit;
 import java.awt.datatransfer.DataFlavor;
@@ -27,8 +31,10 @@ import javax.imageio.ImageIO;
 import javax.swing.AbstractAction;
 import javax.swing.AbstractButton;
 import javax.swing.Action;
+import javax.swing.ActionMap;
 import javax.swing.BorderFactory;
 import javax.swing.Icon;
+import javax.swing.InputMap;
 import javax.swing.JButton;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
@@ -64,7 +70,9 @@ public class EditorFrame extends JFrame {
 
 	private static final long serialVersionUID = 1L;
 	private static final Logger LOGGER = LoggerFactory.getLogger(EditorFrame.class);
-	private static final boolean MAC_OS = System.getProperty("os.name", "").toLowerCase().contains("mac");
+	private static final boolean MAC_OS = System.getProperty("os.name", "")
+		.toLowerCase()
+		.contains("mac");
 	private static final String DEFAULT_ICON_RESOURCE = "/typewriter_round.png";
 
 	private final JTabbedPane tabbedPane;
@@ -193,9 +201,7 @@ public class EditorFrame extends JFrame {
 		if (baseImage == null) {
 			return;
 		}
-		List<Image> variants = List.of(
-				baseImage,
-				baseImage.getScaledInstance(256, 256, Image.SCALE_SMOOTH),
+		List<Image> variants = List.of(baseImage, baseImage.getScaledInstance(256, 256, Image.SCALE_SMOOTH),
 				baseImage.getScaledInstance(128, 128, Image.SCALE_SMOOTH),
 				baseImage.getScaledInstance(64, 64, Image.SCALE_SMOOTH),
 				baseImage.getScaledInstance(32, 32, Image.SCALE_SMOOTH),
@@ -266,7 +272,7 @@ public class EditorFrame extends JFrame {
 
 		specialCharsToggle = new JToggleButton("¶");
 		specialCharsToggle
-				.setToolTipText("Afficher/masquer les caractères spéciaux (espaces, tabulations, fins de ligne)");
+			.setToolTipText("Afficher/masquer les caractères spéciaux (espaces, tabulations, fins de ligne)");
 
 		ActionListener toggleSpecialChars = e -> {
 			boolean selected = e.getSource() instanceof AbstractButton btn && btn.isSelected();
@@ -375,7 +381,7 @@ public class EditorFrame extends JFrame {
 		selectAllMenuItem = new JMenuItem("Tout sélectionner");
 		selectAllMenuItem.setAccelerator(menuShortcut(KeyEvent.VK_A));
 		selectAllMenuItem
-				.setToolTipText("Tout sélectionner (" + formatShortcutLabel(KeyEvent.VK_A, false, false) + ")");
+			.setToolTipText("Tout sélectionner (" + formatShortcutLabel(KeyEvent.VK_A, false, false) + ")");
 		selectAllMenuItem.addActionListener(e -> {
 			SpecialCharsTextPane editor = getActiveEditor();
 			if (editor != null) {
@@ -541,12 +547,15 @@ public class EditorFrame extends JFrame {
 		cutItem.setEnabled(editable && hasSelection);
 		copyItem.setEnabled(hasSelection);
 		pasteItem.setEnabled(editable && hasClipboardText());
-		selectAllItem.setEnabled(editor.getDocument().getLength() > 0);
+		selectAllItem.setEnabled(editor.getDocument()
+			.getLength() > 0);
 	}
 
 	private boolean hasClipboardText() {
 		try {
-			return Toolkit.getDefaultToolkit().getSystemClipboard().isDataFlavorAvailable(DataFlavor.stringFlavor);
+			return Toolkit.getDefaultToolkit()
+				.getSystemClipboard()
+				.isDataFlavorAvailable(DataFlavor.stringFlavor);
 		} catch (Exception ex) {
 			return true;
 		}
@@ -586,16 +595,18 @@ public class EditorFrame extends JFrame {
 
 	private void bindGlobalShortcuts() {
 		JComponent root = getRootPane();
-		root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(menuShortcut(KeyEvent.VK_W), "close-tab");
-		root.getActionMap().put("close-tab", new AbstractAction() {
-			@Override
-			public void actionPerformed(ActionEvent e) {
-				int idx = tabbedPane.getSelectedIndex();
-				if (idx >= 0) {
-					onCloseTabRequested.accept(idx);
+		root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+			.put(menuShortcut(KeyEvent.VK_W), "close-tab");
+		root.getActionMap()
+			.put("close-tab", new AbstractAction() {
+				@Override
+				public void actionPerformed(ActionEvent e) {
+					int idx = tabbedPane.getSelectedIndex();
+					if (idx >= 0) {
+						onCloseTabRequested.accept(idx);
+					}
 				}
-			}
-		});
+			});
 	}
 
 	private JButton createToolbarButton(Action action, String iconKey) {
@@ -690,6 +701,133 @@ public class EditorFrame extends JFrame {
 			return index;
 		} finally {
 			adjustingTabs = false;
+		}
+	}
+
+	public int addImageTab(String title, Path imagePath) {
+		adjustingTabs = true;
+		try {
+			ImagePanel imagePanel = new ImagePanel(imagePath);
+			JScrollPane scrollPane = new JScrollPane(imagePanel);
+			scrollPane.getVerticalScrollBar()
+				.setUnitIncrement(16);
+			scrollPane.getHorizontalScrollBar()
+				.setUnitIncrement(16);
+
+			imagePanel.addMouseListener(new java.awt.event.MouseAdapter() {
+				@Override
+				public void mousePressed(MouseEvent e) {
+					imagePanel.requestFocusInWindow();
+				}
+			});
+
+			tabbedPane.addTab(title, scrollPane);
+			int index = tabbedPane.getTabCount() - 1;
+			tabbedPane.setTabComponentAt(index, createTabHeader(title, scrollPane));
+			tabbedPane.setSelectedIndex(index);
+
+			SwingUtilities.invokeLater(imagePanel::requestFocusInWindow);
+			return index;
+		} finally {
+			adjustingTabs = false;
+		}
+	}
+
+	private static final class ImagePanel extends JPanel {
+
+		private static final long serialVersionUID = 1L;
+		private final BufferedImage image;
+		private boolean fitToWindow = false;
+
+		private ImagePanel(Path imagePath) {
+			BufferedImage loaded = null;
+			if (imagePath != null && Files.isRegularFile(imagePath)) {
+				try (InputStream in = Files.newInputStream(imagePath)) {
+					loaded = ImageIO.read(in);
+				} catch (Exception ex) {
+					LOGGER.warn("Impossible de charger l'image de rendu : {}", imagePath, ex);
+				}
+			}
+			this.image = loaded;
+			setFocusable(true);
+			bindSpaceKey();
+		}
+
+		private void bindSpaceKey() {
+			InputMap im = getInputMap(JComponent.WHEN_FOCUSED);
+			ActionMap am = getActionMap();
+			im.put(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0), "toggle-fit-to-window");
+			am.put("toggle-fit-to-window", new AbstractAction() {
+				@Override
+				public void actionPerformed(ActionEvent e) {
+					if (image != null) {
+						fitToWindow = !fitToWindow;
+						revalidate();
+						repaint();
+					}
+				}
+			});
+		}
+
+		private Dimension computeTargetSize() {
+			if (image == null || image.getWidth() <= 0 || image.getHeight() <= 0) {
+				return new Dimension(400, 300);
+			}
+			int imgW = image.getWidth();
+			int imgH = image.getHeight();
+
+			if (!fitToWindow) {
+				return new Dimension(imgW, imgH);
+			}
+
+			int availW = getWidth();
+			int availH = getHeight();
+			Container parent = getParent();
+			if (parent instanceof JViewport viewport) {
+				Dimension extent = viewport.getExtentSize();
+				if (extent.width > 0 && extent.height > 0) {
+					availW = extent.width;
+					availH = extent.height;
+				}
+			}
+
+			if (availW <= 0 || availH <= 0) {
+				return new Dimension(imgW, imgH);
+			}
+
+			double scale = Math.min((double) availW / imgW, (double) availH / imgH);
+			int drawW = Math.max(1, (int) Math.round(imgW * scale));
+			int drawH = Math.max(1, (int) Math.round(imgH * scale));
+			return new Dimension(drawW, drawH);
+		}
+
+		@Override
+		public Dimension getPreferredSize() {
+			return computeTargetSize();
+		}
+
+		@Override
+		protected void paintComponent(Graphics g) {
+			super.paintComponent(g);
+			if (image == null || image.getWidth() <= 0 || image.getHeight() <= 0) {
+				return;
+			}
+
+			Dimension target = computeTargetSize();
+			int drawW = target.width;
+			int drawH = target.height;
+			int x = Math.max(0, (getWidth() - drawW) / 2);
+			int y = Math.max(0, (getHeight() - drawH) / 2);
+
+			Graphics2D g2 = (Graphics2D) g.create();
+			try {
+				g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+						fitToWindow ? RenderingHints.VALUE_INTERPOLATION_BILINEAR
+								: RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+				g2.drawImage(image, x, y, drawW, drawH, this);
+			} finally {
+				g2.dispose();
+			}
 		}
 	}
 
@@ -792,17 +930,20 @@ public class EditorFrame extends JFrame {
 	}
 
 	public static KeyStroke menuShortcut(int keyCode) {
-		int mask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+		int mask = Toolkit.getDefaultToolkit()
+			.getMenuShortcutKeyMaskEx();
 		return KeyStroke.getKeyStroke(keyCode, mask);
 	}
 
 	public static KeyStroke menuShortcutWithShift(int keyCode) {
-		int mask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() | InputEvent.SHIFT_DOWN_MASK;
+		int mask = Toolkit.getDefaultToolkit()
+			.getMenuShortcutKeyMaskEx() | InputEvent.SHIFT_DOWN_MASK;
 		return KeyStroke.getKeyStroke(keyCode, mask);
 	}
 
 	public static KeyStroke menuShortcutWithAlt(int keyCode) {
-		int mask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() | InputEvent.ALT_DOWN_MASK;
+		int mask = Toolkit.getDefaultToolkit()
+			.getMenuShortcutKeyMaskEx() | InputEvent.ALT_DOWN_MASK;
 		return KeyStroke.getKeyStroke(keyCode, mask);
 	}
 
@@ -816,7 +957,8 @@ public class EditorFrame extends JFrame {
 			if (alt) {
 				sb.append("⌥");
 			}
-			sb.append("⌘").append(keyText);
+			sb.append("⌘")
+				.append(keyText);
 			return sb.toString();
 		}
 		StringBuilder sb = new StringBuilder("Ctrl+");
